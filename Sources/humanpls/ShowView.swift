@@ -33,6 +33,10 @@ final class ShowModel: ObservableObject {
 
     /// The current play position of a video or audio item, in seconds.
     func currentTime(_ it: Item) -> Double {
+        if it.kind == .url, let raw = it.url, let url = URL(string: raw), let kind = Kinds.remoteKind(of: raw) {
+            if kind == .video || kind == .audio { return max(0, Cache.player(url).currentTime().seconds) }
+            return 0
+        }
         guard let p = it.path else { return 0 }
         if it.kind == .video { return max(0, Cache.player(p).currentTime().seconds) }
         return Cache.audioModel(p).player?.currentTime ?? 0
@@ -42,6 +46,9 @@ final class ShowModel: ObservableObject {
         focusMark = m.id
     }
     func seek(_ it: Item, to t: Double) {
+        if it.kind == .url, let raw = it.url, let url = URL(string: raw), let kind = Kinds.remoteKind(of: raw), kind == .video || kind == .audio {
+            let p = Cache.player(url); p.pause(); p.seek(to: CMTime(seconds: t, preferredTimescale: 600)); return
+        }
         guard let p = it.path else { return }
         if it.kind == .video {
             let pl = Cache.player(p)
@@ -81,10 +88,18 @@ struct Thumb: View {
             .overlay {
                 ZStack {
                     if let img { Image(nsImage: img).resizable().scaledToFit() }
+                    else if item.kind == .url, let raw = item.url, Kinds.remoteKind(of: raw) == .image, let url = URL(string: raw) {
+                        AsyncImage(url: url) { phase in
+                            if case .success(let image) = phase { image.resizable().scaledToFit() }
+                        }
+                    }
                     switch item.kind {
                     case .video: Image(systemName: "play.fill").foregroundStyle(.white.opacity(0.9)).shadow(radius: 2)
                     case .audio: Image(systemName: "waveform").font(.title3).foregroundStyle(.secondary)
-                    case .markdown, .text, .code, .html, .url: Image(systemName: "doc.text").font(.title3).foregroundStyle(.secondary)
+                    case .markdown, .text, .code, .html: Image(systemName: "doc.text").font(.title3).foregroundStyle(.secondary)
+                    case .url:
+                        if let raw = item.url, Kinds.remoteKind(of: raw) == .image { EmptyView() }
+                        else { Image(systemName: "link").font(.title3).foregroundStyle(.secondary) }
                     case .file: Image(systemName: "doc").font(.title3).foregroundStyle(.secondary)
                     case .pdf: Image(systemName: "doc.richtext").font(.title3).foregroundStyle(.secondary)
                     default: EmptyView()
@@ -92,7 +107,8 @@ struct Thumb: View {
                 }
             }
             .clipped()
-            .task(id: "\(item.key) \(watch.version(item.path))") {
+            .task(id: "\(item.key) \(watch.version(item.path)) \(item.url ?? "")") {
+                if item.kind == .url, let raw = item.url, Kinds.remoteKind(of: raw) == .image { return }
                 guard let p = item.path else { return }
                 if let c = item.crop { img = await Cache.cell(p, c, maxPixel: 300) }
                 else if item.kind == .image { img = await Cache.thumb(p, maxPixel: 300) }
@@ -255,7 +271,7 @@ struct ShowRoot: View {
                             .font(.caption).foregroundStyle(.secondary).padding(6).frame(maxWidth: .infinity).background(.bar)
                     } else if let it = model.current {
                         ItemViewer(item: it, store: model.store, onMark: { t in model.addMark(it, time: t) }).id(it.key)
-                        if it.kind == .video || it.kind == .audio { MarksPanel(model: model, item: it) }
+                        if it.kind == .video || it.kind == .audio || (it.kind == .url && (Kinds.remoteKind(of: it.url ?? "") == .video || Kinds.remoteKind(of: it.url ?? "") == .audio)) { MarksPanel(model: model, item: it) }
                         Text(hint(it)).font(.caption).foregroundStyle(.secondary).padding(6).frame(maxWidth: .infinity).background(.bar)
                     }
                 }.frame(minWidth: 520)
@@ -297,6 +313,8 @@ struct ShowRoot: View {
         case .image: return "Pinch or scroll to zoom  ·  pick the hand to move  ·  double-click: fit / 100%  ·  ⌘-click a second image to compare"
         case .video: return "J ◀◀   K pause   L ▶▶   (press again for faster)   ·   ← → one frame   ·   Space play   ·   M mark"
         case .audio: return "Click the waveform to seek   ·   M mark"
+        case .url where Kinds.remoteKind(of: it.url ?? "") == .video: return "J ◀◀   K pause   L ▶▶   ·   ← → one frame   ·   Space play   ·   M mark"
+        case .url where Kinds.remoteKind(of: it.url ?? "") == .audio: return "Use the player controls   ·   M mark"
         default: return ""
         }
     }

@@ -81,6 +81,20 @@ final class CoreTests: XCTestCase {
         XCTAssertEqual(job.sections[1].items.map { $0.kind }, [.audio, .video])
     }
 
+    func testRemoteAssetKinds() {
+        XCTAssertEqual(Kinds.remoteKind(of: "https://example.com/rocket.jpg"), .image)
+        XCTAssertEqual(Kinds.remoteKind(of: "https://example.com/clip.mp4?download=1"), .video)
+        XCTAssertEqual(Kinds.remoteKind(of: "https://example.com/sound.mp3"), .audio)
+        XCTAssertNil(Kinds.remoteKind(of: "https://example.com/page"))
+        XCTAssertNil(Kinds.remoteKind(of: "/tmp/rocket.jpg"))
+    }
+
+    func testShowAcceptsRemoteURLs() throws {
+        let job = try builder().show(id: "remote", title: nil, paths: ["https://example.com/rocket.jpg", "a.png"])
+        XCTAssertEqual(job.sections[0].items.map { $0.kind }, [.url, .image])
+        XCTAssertEqual(job.sections[0].items[0].url, "https://example.com/rocket.jpg")
+    }
+
     func testErrors() {
         var a = JobBuilder.PickArgs()
         XCTAssertThrowsError(try builder().pick(a), "id is required")

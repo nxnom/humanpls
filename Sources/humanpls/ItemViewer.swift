@@ -9,7 +9,11 @@ struct ItemViewer: View {
     var onMark: ((Double) -> Void)? = nil           // video: M adds a mark, when given
 
     var body: some View {
-        if !fileExists(item.path) {
+        if item.kind == .url, let raw = item.url, let url = URL(string: raw), let kind = Kinds.remoteKind(of: raw) {
+            RemoteAssetViewer(url: url, kind: kind, onMark: onMark)
+        } else if item.kind == .url {
+            content
+        } else if !fileExists(item.path) {
             MissingFile(path: item.path ?? "").padding(30).frame(maxWidth: .infinity, maxHeight: .infinity)
         } else {
             Fresh(path: item.path) { content }
@@ -41,6 +45,34 @@ struct ItemViewer: View {
         case .url:
             if let u = item.url, let url = URL(string: u) { Link(u, destination: url).font(.title3).frame(maxWidth: .infinity, maxHeight: .infinity) }
         }
+    }
+}
+
+struct RemoteAssetViewer: View {
+    let url: URL
+    let kind: ItemKind
+    var onMark: ((Double) -> Void)? = nil
+
+    var body: some View {
+        switch kind {
+        case .image: RemoteImageViewer(url: url)
+        case .video: RemoteVideoViewer(url: url, onMark: onMark)
+        case .audio: RemoteAudioViewer(url: url)
+        default: Link(url.absoluteString, destination: url).font(.title3)
+        }
+    }
+}
+
+struct RemoteImageViewer: View {
+    let url: URL
+    var body: some View {
+        AsyncImage(url: url) { phase in
+            switch phase {
+            case .success(let image): image.resizable().scaledToFit()
+            case .failure: MissingFile(path: url.absoluteString)
+            default: ProgressView()
+            }
+        }.frame(maxWidth: .infinity, maxHeight: .infinity).background(Color.black)
     }
 }
 

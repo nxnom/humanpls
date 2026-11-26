@@ -114,6 +114,14 @@ enum Cache {
         return p
     }
 
+    static func player(_ url: URL) -> AVPlayer {
+        let key = url.absoluteString
+        if let p = players[key] { return p }
+        let p = AVPlayer(url: url)
+        players[key] = p
+        return p
+    }
+
     static func audioModel(_ path: String) -> AudioModel {
         if let m = audio[path] { return m }
         let m = AudioModel(path: path)
@@ -409,6 +417,39 @@ struct VideoViewer: View {
             .onAppear { player.seek(to: .zero); player.play() }
             .onDisappear { player.pause() }
     }
+}
+
+struct RemoteVideoViewer: View {
+    let url: URL
+    var onMark: ((Double) -> Void)? = nil
+    @State var rate: Float = 0
+    var body: some View {
+        let player = Cache.player(url)
+        KeyVideo(player: player, onMark: onMark).background(Color.black)
+            .overlay(alignment: .topLeading) {
+                if rate != 0 && rate != 1 {
+                    Text(rate < 0 ? "◀◀ \(String(format: "%g", Double(-rate)))×" : "▶▶ \(String(format: "%g", Double(rate)))×")
+                        .font(.system(.title3, design: .rounded).weight(.bold)).foregroundStyle(.white)
+                        .padding(.horizontal, 12).padding(.vertical, 6).background(Color.black.opacity(0.6), in: Capsule()).padding(14)
+                }
+            }
+            .onReceive(player.publisher(for: \.rate)) { rate = $0 }
+            .onAppear { player.seek(to: .zero); player.play() }
+            .onDisappear { player.pause() }
+    }
+}
+
+struct RemoteAudioViewer: NSViewRepresentable {
+    let url: URL
+    func makeNSView(context: Context) -> AVPlayerView {
+        let v = AVPlayerView()
+        v.player = Cache.player(url)
+        v.controlsStyle = .floating
+        v.showsFullScreenToggleButton = false
+        return v
+    }
+    func updateNSView(_ v: AVPlayerView, context: Context) { v.player = Cache.player(url) }
+    static func dismantleNSView(_ v: AVPlayerView, coordinator: ()) { v.player?.pause() }
 }
 
 // MARK: other native views

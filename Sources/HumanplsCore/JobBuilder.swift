@@ -44,6 +44,18 @@ public enum Kinds {
         }
         return (.file, nil)
     }
+
+    /// Best-effort media detection for remote asset URLs. A URL with an unknown
+    /// extension remains a normal link; callers can still open it in a browser.
+    public static func remoteKind(of rawURL: String) -> ItemKind? {
+        guard let url = URL(string: rawURL), let scheme = url.scheme?.lowercased(),
+              scheme == "http" || scheme == "https" else { return nil }
+        let ext = url.pathExtension.lowercased()
+        if image.contains(ext) { return .image }
+        if video.contains(ext) { return .video }
+        if audio.contains(ext) { return .audio }
+        return nil
+    }
 }
 
 /// Turns CLI arguments or an items JSON file into a `Job`.
@@ -309,25 +321,36 @@ public struct JobBuilder {
 
     /// Files and folders to look at. Folders are expanded (not recursive), sorted by name.
     public func show(id: String?, title: String?, paths: [String], compare: Bool = false) throws -> Job {
-        var files: [String] = []
+        enum Source { case file(String), url(String) }
+        var sources: [Source] = []
         for p in paths {
+            if let url = URL(string: p), let scheme = url.scheme?.lowercased(), scheme == "http" || scheme == "https" {
+                sources.append(.url(p))
+                continue
+            }
             let r = resolve(p)
             var isDir: ObjCBool = false
             guard FileManager.default.fileExists(atPath: r, isDirectory: &isDir) else { throw JobError("\(r) does not exist") }
             if isDir.boolValue {
                 let names = (try? FileManager.default.contentsOfDirectory(atPath: r)) ?? []
-                files += names.filter { !$0.hasPrefix(".") }.sorted { $0.localizedStandardCompare($1) == .orderedAscending }
+                sources += names.filter { !$0.hasPrefix(".") }.sorted { $0.localizedStandardCompare($1) == .orderedAscending }
                     .map { (r as NSString).appendingPathComponent($0) }
                     .filter { var d: ObjCBool = false; return FileManager.default.fileExists(atPath: $0, isDirectory: &d) && !d.boolValue }
+                    .map { Source.file($0) }
             } else {
-                files.append(r)
+                sources.append(.file(r))
             }
         }
-        guard !files.isEmpty else { throw JobError("nothing to show: give files or a folder that has files") }
-        let ks = Self.keys(files.count)
-        let items: [Item] = zip(files, ks).map { f, k in
-            let (kind, lang) = Kinds.detect(path: f)
-            return Item(key: k, kind: kind, path: f, language: lang)
+        guard !sources.isEmpty else { throw JobError("nothing to show: give files, URLs, or a folder that has files") }
+        let ks = Self.keys(sources.count)
+        let items: [Item] = zip(sources, ks).map { source, k in
+            switch source {
+            case .file(let f):
+                let (kind, lang) = Kinds.detect(path: f)
+                return Item(key: k, kind: kind, path: f, language: lang)
+            case .url(let u):
+                return Item(key: k, kind: .url, label: u, url: u)
+            }
         }
         let jid = id ?? "show-\(Int(Date().timeIntervalSince1970))"
         if compare, items.filter({ $0.kind == .image }).count < 2 { throw JobError("--compare needs at least two images") }
