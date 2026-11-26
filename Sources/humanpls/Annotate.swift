@@ -162,14 +162,56 @@ final class CanvasView: NSView, NSTextFieldDelegate {
     private var textField: NSTextField?
     private var textOrigin = NSPoint.zero
 
-    init(image: NSImage) {
+    // Animated GIF: all frames are decoded once, a timer moves to the next frame and redraws (shapes stay on top).
+    private var frames: [NSImage] = []
+    private var delays: [Double] = []
+    private var frameIndex = 0
+    private var timer: Timer?
+
+    init(image: NSImage, path: String? = nil) {
         self.image = image
         super.init(frame: NSRect(origin: .zero, size: image.size))
+        if let path, path.lowercased().hasSuffix(".gif") { loadFrames(path) }
     }
     required init?(coder: NSCoder) { fatalError() }
 
+    private func loadFrames(_ path: String) {
+        guard let src = CGImageSourceCreateWithURL(URL(fileURLWithPath: path) as CFURL, nil) else { return }
+        let n = CGImageSourceGetCount(src)
+        guard n > 1 else { return }
+        for i in 0..<n {
+            guard let cg = CGImageSourceCreateImageAtIndex(src, i, nil) else { continue }
+            let props = CGImageSourceCopyPropertiesAtIndex(src, i, nil) as? [CFString: Any]
+            let gif = props?[kCGImagePropertyGIFDictionary] as? [CFString: Any]
+            var d = (gif?[kCGImagePropertyGIFUnclampedDelayTime] as? Double) ?? 0
+            if d <= 0 { d = (gif?[kCGImagePropertyGIFDelayTime] as? Double) ?? 0.1 }
+            frames.append(NSImage(cgImage: cg, size: image.size))
+            delays.append(max(d, 0.02))
+        }
+        if frames.count < 2 { frames = []; delays = [] }
+    }
+
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        timer?.invalidate(); timer = nil
+        if window != nil, frames.count > 1 { scheduleNext() }
+    }
+
+    private func scheduleNext() {
+        let t = Timer(timeInterval: delays[frameIndex], repeats: false) { [weak self] _ in
+            MainActor.assumeIsolated {
+                guard let self, self.window != nil else { return }
+                self.frameIndex = (self.frameIndex + 1) % self.frames.count
+                self.needsDisplay = true
+                self.scheduleNext()
+            }
+        }
+        RunLoop.main.add(t, forMode: .common)
+        timer = t
+    }
+
     override func draw(_ dirtyRect: NSRect) {
-        image.draw(in: bounds, from: .zero, operation: .sourceOver, fraction: 1, respectFlipped: true, hints: nil)
+        (frames.isEmpty ? image : frames[frameIndex]).draw(in: bounds, from: .zero, operation: .sourceOver, fraction: 1, respectFlipped: true, hints: nil)
         AnnotationRenderer.draw(shapes + (live.map { [$0] } ?? []), imageSize: image.size)
     }
 
@@ -253,7 +295,7 @@ struct AnnotatableImage: NSViewRepresentable {
         sv.drawsBackground = true; sv.backgroundColor = NSColor(white: 0.1, alpha: 1)
         if let img = NSImage(contentsOfFile: path) {
             if let rep = img.representations.first, rep.pixelsWide > 0 { img.size = NSSize(width: rep.pixelsWide, height: rep.pixelsHigh) }  // 100% = real pixels
-            let canvas = CanvasView(image: img)
+            let canvas = CanvasView(image: img, path: path)
             canvas.onCommit = { [weak store] s in MainActor.assumeIsolated { store?.add(path, s) } }
             sv.documentView = canvas; sv.imgSize = img.size
         }

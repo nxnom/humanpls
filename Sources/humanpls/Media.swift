@@ -334,7 +334,7 @@ struct ZoomImage: NSViewRepresentable {
         sv.drawsBackground = true; sv.backgroundColor = NSColor(white: 0.1, alpha: 1)
         if let img = Self.load(path, crop) {
             let iv = NSImageView(frame: NSRect(origin: .zero, size: img.size))
-            iv.image = img; iv.imageScaling = .scaleAxesIndependently
+            iv.image = img; iv.imageScaling = .scaleAxesIndependently; iv.animates = true
             sv.documentView = iv; sv.imgSize = img.size
         }
         context.coordinator.path = path
