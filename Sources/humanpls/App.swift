@@ -357,7 +357,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let f = RelativeDateTimeFormatter(); f.unitsStyle = .abbreviated
         for e in recent {
             let mark = e.status == "sent" || e.status == "copied" ? "✓ " : (e.status == "cancelled" ? "✕ " : "")
-            let it = NSMenuItem(title: "\(mark)\(e.job.heading)  ·  \(f.localizedString(for: e.job.createdAt, relativeTo: Date()))",
+            let it = NSMenuItem(title: "\(mark)\(e.job.menuLabel)  ·  \(f.localizedString(for: e.job.createdAt, relativeTo: Date()))",
                                 action: #selector(reopenItem(_:)), keyEquivalent: "")
             it.target = self
             it.representedObject = e.job.id

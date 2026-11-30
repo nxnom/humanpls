@@ -49,7 +49,7 @@ public struct HistoryStore {
     }
 
     public func summaries() -> [JobSummary] {
-        all().map { JobSummary(id: $0.job.id, title: $0.job.heading, mode: $0.job.mode,
+        all().map { JobSummary(id: $0.job.id, title: $0.job.menuLabel, mode: $0.job.mode,
                                count: $0.job.sections.reduce(0) { $0 + $1.items.count }, date: $0.job.createdAt) }
     }
 

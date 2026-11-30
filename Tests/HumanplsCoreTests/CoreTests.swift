@@ -90,7 +90,7 @@ final class CoreTests: XCTestCase {
     }
 
     func testShowAcceptsRemoteURLs() throws {
-        let job = try builder().show(id: "remote", title: nil, paths: ["https://example.com/rocket.jpg", "a.png"])
+        let job = try builder().show(id: "remote", title: "Look", paths: ["https://example.com/rocket.jpg", "a.png"])
         XCTAssertEqual(job.sections[0].items.map { $0.kind }, [.url, .image])
         XCTAssertEqual(job.sections[0].items[0].url, "https://example.com/rocket.jpg")
     }
@@ -135,12 +135,30 @@ final class CoreTests: XCTestCase {
         XCTAssertThrowsError(try builder().pick(a))
     }
 
+    func testShowNeedsATitle() throws {
+        XCTAssertThrowsError(try builder().show(id: nil, title: nil, paths: ["a.png"]))
+        XCTAssertThrowsError(try builder().show(id: nil, title: "  ", paths: ["a.png"]))
+        let job = try builder().show(id: nil, title: " Login page ", paths: ["a.png"])
+        XCTAssertEqual(job.title, "Login page")
+        XCTAssertEqual(job.menuLabel, "Login page")
+    }
+
+    func testMenuLabelOfOldJobsWithoutATitle() throws {
+        var job = try builder().show(id: "show-1796029801", title: "x", paths: ["a.png", "c.mp4"])
+        job.title = nil
+        XCTAssertEqual(job.menuLabel, "a.png +1", "an old show is named after its files, not its id")
+        job.sections[0].items.removeLast()
+        XCTAssertEqual(job.menuLabel, "a.png")
+        job.title = String(repeating: "a", count: 100)
+        XCTAssertEqual(job.menuLabel.count, 60)
+    }
+
     func testShowExpandsFolders() throws {
-        let job = try builder().show(id: nil, title: nil, paths: ["."])
+        let job = try builder().show(id: nil, title: "Look", paths: ["."])
         let names = job.sections[0].items.compactMap { $0.fileName }
         XCTAssertEqual(names.sorted(), ["a.png", "b.wav", "c.mp4", "notes.md", "x.swift", "z.bin"], "every file is shown")
         XCTAssertEqual(job.mode, .show)
-        XCTAssertThrowsError(try builder().show(id: nil, title: nil, paths: ["nope"]))
+        XCTAssertThrowsError(try builder().show(id: nil, title: "Look", paths: ["nope"]))
     }
 
     func testUnknownFilesGetAKind() throws {
@@ -189,7 +207,7 @@ final class CoreTests: XCTestCase {
 
     // MARK: marks and annotations
 
-    func showJob() throws -> Job { try builder().show(id: "look", title: nil, paths: ["c.mp4", "a.png"]) }
+    func showJob() throws -> Job { try builder().show(id: "look", title: "Look", paths: ["c.mp4", "a.png"]) }
 
     func testMarkTimeText() {
         XCTAssertEqual(Mark.format(0), "0:00.0")
@@ -259,10 +277,10 @@ final class CoreTests: XCTestCase {
 
     func testShowCompareNeedsTwoImages() throws {
         try Data([0]).write(to: URL(fileURLWithPath: tmp + "/b.png"))
-        let ok = try builder().show(id: "c", title: nil, paths: ["a.png", "b.png"], compare: true)
+        let ok = try builder().show(id: "c", title: "Look", paths: ["a.png", "b.png"], compare: true)
         XCTAssertEqual(ok.compare, true)
-        XCTAssertThrowsError(try builder().show(id: "c", title: nil, paths: ["a.png", "b.wav"], compare: true))
-        XCTAssertNil(try builder().show(id: "c", title: nil, paths: ["a.png"]).compare)
+        XCTAssertThrowsError(try builder().show(id: "c", title: "Look", paths: ["a.png", "b.wav"], compare: true))
+        XCTAssertNil(try builder().show(id: "c", title: "Look", paths: ["a.png"]).compare)
     }
 
     // MARK: image sheets (slice)

@@ -8,7 +8,8 @@ humanpls \(version): ask a human to pick between options, or just look at files.
 
 Usage:
   humanpls pick --id ID [options] OPTION...      ask a question (a popup opens)
-  humanpls show [--id ID] [--compare] FILE_OR_FOLDER...   look at images, video, audio, text, markdown, code
+  humanpls show --title TEXT [--id ID] [--compare] FILE_OR_FOLDER...   look at images, video, audio, text, markdown, code
+                                                 --title is required: a short name for this popup, shown in the tab and the history
                                                  --compare opens the first two images side by side
   humanpls reopen [ID]                           open the last popup again (or one from the history)
   humanpls list                                  recent popups

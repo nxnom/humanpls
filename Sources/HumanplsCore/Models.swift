@@ -83,6 +83,21 @@ public struct Job: Codable, Identifiable, Sendable {
         self.sections = sections; self.createdAt = createdAt
     }
     public var heading: String { title ?? id }
+
+    /// The name in the menu bar history and in `humanpls list`. The title when there is one.
+    /// A `show` without a title (made before the title was required) is named after its files.
+    public var menuLabel: String {
+        var s = title?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        if s.isEmpty, mode == .show {
+            let items = sections.flatMap { $0.items }
+            if let first = items.first, let name = first.fileName ?? first.url.map({ ($0 as NSString).lastPathComponent }), !name.isEmpty {
+                s = items.count > 1 ? "\(name) +\(items.count - 1)" : name
+            }
+        }
+        if s.isEmpty { s = id }
+        s = s.replacingOccurrences(of: "\n", with: " ")
+        return s.count > 60 ? String(s.prefix(59)) + "…" : s
+    }
 }
 
 /// Facts about the caller's terminal, so the app can send the answer back to the right chat.

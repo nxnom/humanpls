@@ -320,7 +320,12 @@ public struct JobBuilder {
     // MARK: show
 
     /// Files and folders to look at. Folders are expanded (not recursive), sorted by name.
+    /// The title is required: it is the name of this popup in the menu bar history, the tab and `humanpls list`.
     public func show(id: String?, title: String?, paths: [String], compare: Bool = false) throws -> Job {
+        let title = (title ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !title.isEmpty else {
+            throw JobError("show needs --title TEXT: a short name for what the person is looking at (for example --title \"Login page, dark mode\")")
+        }
         enum Source { case file(String), url(String) }
         var sources: [Source] = []
         for p in paths {

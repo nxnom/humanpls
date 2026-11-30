@@ -36,7 +36,7 @@ check "missing file is an error (exit 2)" "2" "$code"
 out=$("$BIN" pick --id d --dump-job "*text:Yes" | grep -c '"selected" : true')
 check "--dump-job prints the job and opens nothing" "1" "$out"
 
-out=$(HUMANPLS_AUTOANSWER=send "$BIN" show --id look --wait "$FILES")
+out=$(HUMANPLS_AUTOANSWER=send "$BIN" show --id look --title "Look" --wait "$FILES")
 check "show --wait returns the id" "[look]" "$out"
 
 count=$("$BIN" list | wc -l | tr -d ' ')

@@ -31,7 +31,7 @@ humanpls fixes this. The agent runs one command, a popup opens with the options,
 humanpls pick --id narrator --question "Which take fits?" a.wav::calm "*b.wav::older, raspy" c.wav
 humanpls pick --id ep02 --section Name text:Aung text:Maung --section Plates --multi a.png b.png c.png
 humanpls pick --id logo --slice auto logo-sheet.png     # one image with many logos: pick a cell
-humanpls show gen/ clip.mp4 notes.md                    # just look at things
+humanpls show --title "First cut" gen/ clip.mp4 notes.md   # just look at things (--title is required)
 humanpls reopen                                         # open the last popup again
 ```
 
