@@ -7,7 +7,7 @@ let usage = """
 humanpls \(version): ask a human to pick between options, or just look at files. A native macOS popup.
 
 Usage:
-  humanpls pick --id ID [options] OPTION...      ask a question (a popup opens)
+  humanpls pick --id ID --title TEXT [options] OPTION...   ask a question (a popup opens)
   humanpls show --title TEXT [--id ID] [--compare] FILE_OR_FOLDER...   look at images, video, audio, text, markdown, code
                                                  --title is required: a short name for this popup, shown in the tab and the history
                                                  --compare opens the first two images side by side
@@ -22,7 +22,7 @@ OPTION is a file, "file::label", "text:Aung", "text:Aung::note". A leading * mar
 
 pick options:
   --id ID               short id, shown in the answer (required)
-  --title TEXT          window title (default: the id)
+  --title TEXT          short name for this popup: window title, tab and history (required)
   --question TEXT       what to decide
   --section TITLE OPTION...   one more question (repeatable)
   --items FILE.json     options from JSON: a list, {"items": [...]} or {"sections": [...]}

@@ -35,7 +35,7 @@ final class CoreTests: XCTestCase {
     }
 
     func testPositionalOptionsAndLabels() throws {
-        var a = JobBuilder.PickArgs(); a.id = "narrator"
+        var a = JobBuilder.PickArgs(); a.id = "narrator"; a.title = "Test"
         a.positional = ["a.png::Living room", "*b.wav::raspy", "text:Aung::short note", "notes.md", "x.swift"]
         let job = try builder().pick(a)
         let items = job.sections[0].items
@@ -49,14 +49,14 @@ final class CoreTests: XCTestCase {
     }
 
     func testLongTextBecomesText() throws {
-        var a = JobBuilder.PickArgs(); a.id = "t"
+        var a = JobBuilder.PickArgs(); a.id = "t"; a.title = "Test"
         a.positional = ["text:" + String(repeating: "x", count: 100), "text:line1\nline2"]
         let job = try builder().pick(a)
         XCTAssertEqual(job.sections[0].items.map { $0.kind }, [.text, .text])
     }
 
     func testSinglePickKeepsOnlyFirstSelected() throws {
-        var a = JobBuilder.PickArgs(); a.id = "t"
+        var a = JobBuilder.PickArgs(); a.id = "t"; a.title = "Test"
         a.positional = ["*a.png", "*b.wav"]
         let job = try builder().pick(a)
         XCTAssertEqual(job.sections[0].items.map { $0.selected }, [true, false])
@@ -65,7 +65,7 @@ final class CoreTests: XCTestCase {
     }
 
     func testNoPreselectAndDefault() throws {
-        var a = JobBuilder.PickArgs(); a.id = "t"
+        var a = JobBuilder.PickArgs(); a.id = "t"; a.title = "Test"
         a.positional = ["*a.png", "b.wav"]
         a.noPreselect = true
         XCTAssertEqual(try builder().pick(a).sections[0].items.map { $0.selected }, [false, false])
@@ -74,7 +74,7 @@ final class CoreTests: XCTestCase {
     }
 
     func testSections() throws {
-        var a = JobBuilder.PickArgs(); a.id = "ep02"
+        var a = JobBuilder.PickArgs(); a.id = "ep02"; a.title = "Test"
         a.sections = [["Name", "text:Aung", "text:Maung"], ["Voice", "b.wav", "c.mp4"]]
         let job = try builder().pick(a)
         XCTAssertEqual(job.sections.map { $0.id }, ["name", "voice"])
@@ -99,6 +99,8 @@ final class CoreTests: XCTestCase {
         var a = JobBuilder.PickArgs()
         XCTAssertThrowsError(try builder().pick(a), "id is required")
         a.id = "t"
+        XCTAssertThrowsError(try builder().pick(a), "title is required")
+        a.title = "Test"
         XCTAssertThrowsError(try builder().pick(a), "no options")
         a.positional = ["missing.png"]
         XCTAssertThrowsError(try builder().pick(a), "missing file")
@@ -116,7 +118,7 @@ final class CoreTests: XCTestCase {
         ]}
         """
         try json.write(toFile: tmp + "/q.json", atomically: true, encoding: .utf8)
-        var a = JobBuilder.PickArgs(); a.id = "ep"; a.itemsFile = "q.json"
+        var a = JobBuilder.PickArgs(); a.id = "ep"; a.title = "Test"; a.itemsFile = "q.json"
         let job = try builder().pick(a)
         XCTAssertEqual(job.sections.count, 2)
         XCTAssertEqual(job.sections[0].question, "What name?")
@@ -128,11 +130,20 @@ final class CoreTests: XCTestCase {
 
     func testItemsJSONList() throws {
         try #"[{"text":"A1"},{"file":"b.wav"}]"#.write(toFile: tmp + "/l.json", atomically: true, encoding: .utf8)
-        var a = JobBuilder.PickArgs(); a.id = "t"; a.itemsFile = "l.json"
+        var a = JobBuilder.PickArgs(); a.id = "t"; a.title = "Test"; a.itemsFile = "l.json"
         XCTAssertEqual(try builder().pick(a).sections[0].items.count, 2)
         try "nope".write(toFile: tmp + "/bad.json", atomically: true, encoding: .utf8)
         a.itemsFile = "bad.json"
         XCTAssertThrowsError(try builder().pick(a))
+    }
+
+    func testPickNeedsATitle() throws {
+        var a = JobBuilder.PickArgs(); a.id = "t"; a.positional = ["text:Yes", "text:No"]
+        XCTAssertThrowsError(try builder().pick(a))
+        a.title = " "
+        XCTAssertThrowsError(try builder().pick(a))
+        a.title = " Narrator voice "
+        XCTAssertEqual(try builder().pick(a).menuLabel, "Narrator voice")
     }
 
     func testShowNeedsATitle() throws {
@@ -167,7 +178,7 @@ final class CoreTests: XCTestCase {
         XCTAssertEqual(Kinds.detect(path: tmp + "/.env.sample").0, .text, "unknown extension but UTF-8 text")
         XCTAssertEqual(Kinds.detect(path: tmp + "/archive.zip").0, .file, "binary becomes a generic file")
         XCTAssertEqual(Kinds.detect(path: tmp + "/z.bin").0, .file)
-        var a = JobBuilder.PickArgs(); a.id = "t"; a.positional = ["archive.zip::Backup"]
+        var a = JobBuilder.PickArgs(); a.id = "t"; a.title = "Test"; a.positional = ["archive.zip::Backup"]
         let item = try builder().pick(a).sections[0].items[0]
         XCTAssertEqual(item.kind, .file)
         XCTAssertEqual(item.label, "Backup")
@@ -380,7 +391,7 @@ final class CoreTests: XCTestCase {
 
     func testSliceBuildsCellOptions() throws {
         let path = try makeSheet(cols: 4, rows: 3)
-        var a = JobBuilder.PickArgs(); a.id = "logo"; a.slice = "auto"; a.positional = [path]; a.recommend = ["G"]
+        var a = JobBuilder.PickArgs(); a.id = "logo"; a.title = "Test"; a.slice = "auto"; a.positional = [path]; a.recommend = ["G"]
         let q = try builder().pick(a).sections[0]
         XCTAssertEqual(q.items.count, 12)
         XCTAssertEqual(q.items.map { $0.kind }, Array(repeating: .image, count: 12))
@@ -398,7 +409,7 @@ final class CoreTests: XCTestCase {
 
     func testSliceErrors() throws {
         let path = try makeSheet(cols: 4, rows: 3)
-        var a = JobBuilder.PickArgs(); a.id = "l"; a.slice = "auto"
+        var a = JobBuilder.PickArgs(); a.id = "l"; a.title = "Test"; a.slice = "auto"
         a.positional = [path, path]
         XCTAssertThrowsError(try builder().pick(a), "needs exactly one image")
         a.positional = ["notes.md"]
@@ -413,7 +424,7 @@ final class CoreTests: XCTestCase {
         let path = try makeSheet(cols: 3, rows: 2)
         try #"{"sections": [{"id": "logo", "slice": "3x2", "recommend": "B", "items": [{"file": "sheet.png"}]}]}"#
             .write(toFile: tmp + "/s.json", atomically: true, encoding: .utf8)
-        var a = JobBuilder.PickArgs(); a.id = "x"; a.itemsFile = "s.json"
+        var a = JobBuilder.PickArgs(); a.id = "x"; a.title = "Test"; a.itemsFile = "s.json"
         let q = try builder().pick(a).sections[0]
         XCTAssertEqual(q.items.count, 6)
         XCTAssertEqual(q.items[1].recommended, true)
@@ -424,7 +435,7 @@ final class CoreTests: XCTestCase {
         XCTAssertEqual(AnswerText.quoted("/a/b.png"), "/a/b.png")
         XCTAssertEqual(AnswerText.quoted("/Users/me/Library/Application Support/x.png"), "\"/Users/me/Library/Application Support/x.png\"")
         let path = try makeSheet(cols: 2, rows: 1)
-        var a = JobBuilder.PickArgs(); a.id = "l"; a.slice = "2x1"; a.positional = [path]
+        var a = JobBuilder.PickArgs(); a.id = "l"; a.title = "Test"; a.slice = "2x1"; a.positional = [path]
         let job = try builder().pick(a)
         var p = Picks(job: job); p.chosen["l"] = ["B"]; p.crops["l"] = ["B": "/App Support/c.png"]
         XCTAssertTrue(AnswerText.make(job: job, picks: p).hasSuffix("| crops: B \"/App Support/c.png\""))
@@ -432,7 +443,7 @@ final class CoreTests: XCTestCase {
 
     func testAnswerForCellsWithCrops() throws {
         let path = try makeSheet(cols: 4, rows: 3)
-        var a = JobBuilder.PickArgs(); a.id = "logo"; a.slice = "4x3"; a.positional = [path]
+        var a = JobBuilder.PickArgs(); a.id = "logo"; a.title = "Test"; a.slice = "4x3"; a.positional = [path]
         let job = try builder().pick(a)
         var p = Picks(job: job)
         p.chosen["logo"] = ["G"]
@@ -444,13 +455,13 @@ final class CoreTests: XCTestCase {
     // MARK: answer text
 
     func job2() throws -> Job {
-        var a = JobBuilder.PickArgs(); a.id = "ep02"
+        var a = JobBuilder.PickArgs(); a.id = "ep02"; a.title = "Test"
         a.sections = [["Name", "text:Aung", "text:Maung"], ["Voice", "b.wav::calm", "c.mp4"]]
         return try builder().pick(a)
     }
 
     func testAnswerSingleQuestion() throws {
-        var a = JobBuilder.PickArgs(); a.id = "narrator-voice"
+        var a = JobBuilder.PickArgs(); a.id = "narrator-voice"; a.title = "Test"
         a.positional = ["b.wav::older, raspy", "a.png"]
         let job = try builder().pick(a)
         var p = Picks(job: job); p.chosen["narrator-voice"] = ["A"]; p.feedback = "a bit slower"
@@ -497,7 +508,7 @@ final class CoreTests: XCTestCase {
     }
 
     func testWarnsAboutOptionsThatRepeatTheBuiltInNone() throws {
-        var a = JobBuilder.PickArgs(); a.id = "n"
+        var a = JobBuilder.PickArgs(); a.id = "n"; a.title = "Test"
         a.positional = ["text:Aung", "text:None of the above", "text:Try again", "text:Nonee", "text:No"]
         let w = JobBuilder.warnings(try builder().pick(a))
         XCTAssertEqual(w.count, 2)
@@ -515,7 +526,7 @@ final class CoreTests: XCTestCase {
         var n = Picks(); n.sectionNotes[job.sections[0].id] = "a note is not an answer"
         XCTAssertFalse(n.answered(job.sections[0]))
 
-        var a = JobBuilder.PickArgs(); a.id = "o"; a.optional = true; a.positional = ["text:Yes", "text:No"]
+        var a = JobBuilder.PickArgs(); a.id = "o"; a.title = "Test"; a.optional = true; a.positional = ["text:Yes", "text:No"]
         let opt = try builder().pick(a)
         XCTAssertEqual(opt.sections[0].optional, true)
         XCTAssertTrue(Picks().missing(in: opt).isEmpty)
@@ -526,7 +537,7 @@ final class CoreTests: XCTestCase {
     }
 
     func testAnswerNoPickAndMulti() throws {
-        var a = JobBuilder.PickArgs(); a.id = "pl"; a.multi = true
+        var a = JobBuilder.PickArgs(); a.id = "pl"; a.title = "Test"; a.multi = true
         a.positional = ["a.png::Wide", "b.wav", "c.mp4::Clip"]
         let job = try builder().pick(a)
         var p = Picks(job: job)
@@ -536,7 +547,7 @@ final class CoreTests: XCTestCase {
     }
 
     func testAnswerWithAnnotatedImage() throws {
-        var a = JobBuilder.PickArgs(); a.id = "pl"
+        var a = JobBuilder.PickArgs(); a.id = "pl"; a.title = "Test"
         a.positional = ["a.png::Wide", "c.mp4"]
         let job = try builder().pick(a)
         var p = Picks(job: job)

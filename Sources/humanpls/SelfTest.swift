@@ -162,7 +162,7 @@ enum SelfTest {
 
         // the sidebar basket: two questions can both pick their option "B"; the rows must not be mixed up
         do {
-            var args = JobBuilder.PickArgs(); args.id = "ids"
+            var args = JobBuilder.PickArgs(); args.id = "ids"; args.title = "Test"
             args.sections = [["Photo", "text:One", "*text:Two"], ["Voice", "text:Three", "*text:Four"]]
             let job = try JobBuilder(cwd: tmp).pick(args)
             let model = PickModel(job: job, waiting: false)

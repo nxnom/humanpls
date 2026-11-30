@@ -28,9 +28,9 @@ Agents are good at making things and bad at asking which one you want.
 humanpls fixes this. The agent runs one command, a popup opens with the options, you click, and your answer goes straight back into the chat. No browser, no lost focus, no copying paths.
 
 ```
-humanpls pick --id narrator --question "Which take fits?" a.wav::calm "*b.wav::older, raspy" c.wav
-humanpls pick --id ep02 --section Name text:Aung text:Maung --section Plates --multi a.png b.png c.png
-humanpls pick --id logo --slice auto logo-sheet.png     # one image with many logos: pick a cell
+humanpls pick --id narrator --title "Narrator voice" --question "Which take fits?" a.wav::calm "*b.wav::older, raspy" c.wav
+humanpls pick --id ep02 --title "Episode 2" --section Name text:Aung text:Maung --section Plates --multi a.png b.png c.png
+humanpls pick --id logo --title "Logo" --slice auto logo-sheet.png     # one image with many logos: pick a cell
 humanpls show --title "First cut" gen/ clip.mp4 notes.md   # just look at things (--title is required)
 humanpls reopen                                         # open the last popup again
 ```
@@ -92,7 +92,7 @@ git clone https://github.com/nxnom/humanpls && cd humanpls
 ./scripts/install.sh      # builds the app into ~/Applications and links the command into ~/.local/bin
 ```
 
-Then try: `humanpls pick --id test "text:Yes" "text:No"`. The agent's terminal needs the `humanpls` command on its PATH. In tmux the answer goes to the exact pane; otherwise it goes to the terminal app and macOS asks for the Accessibility permission once.
+Then try: `humanpls pick --id test --title "Test" "text:Yes" "text:No"`. The agent's terminal needs the `humanpls` command on its PATH. In tmux the answer goes to the exact pane; otherwise it goes to the terminal app and macOS asks for the Accessibility permission once.
 
 For developers: `swift build`, `swift test`, `./scripts/e2e.sh`, `./scripts/build-app.sh debug`. To make a release: `scripts/release.sh` (builds the universal app, the DMG and the Homebrew cask; it can sign with a Developer ID, see the script).
 

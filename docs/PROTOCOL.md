@@ -3,7 +3,7 @@
 ## CLI
 
 ```
-humanpls pick --id ID [--title T] [--question Q] [--multi] [--recommend KEY]... [--default KEY]... [--no-preselect] [--optional]
+humanpls pick --id ID --title T [--question Q] [--multi] [--recommend KEY]... [--default KEY]... [--no-preselect] [--optional]
               [--items FILE.json] [--slice auto|COLSxROWS] [--section TITLE OPTION...]... [--wait] [--timeout SECONDS] [--dump-job] [OPTION...]
 humanpls show --title T [--id ID] [--compare] [--wait] [--dump-job] FILE_OR_FOLDER_OR_URL...
 humanpls reopen [ID]      humanpls list      humanpls quit      humanpls install-cli [DIR]      humanpls serve      humanpls selftest

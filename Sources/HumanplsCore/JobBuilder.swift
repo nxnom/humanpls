@@ -210,6 +210,10 @@ public struct JobBuilder {
         guard a.id.range(of: "^[A-Za-z0-9][A-Za-z0-9._-]{0,80}$", options: .regularExpression) != nil else {
             throw JobError("--id must be letters, digits, . _ - (for example narrator-voice)")
         }
+        let title = (a.title ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !title.isEmpty else {
+            throw JobError("pick needs --title TEXT: a short name for this popup, shown in the tab and the history (for example --title \"Narrator voice, episode 2\")")
+        }
         var sections: [Question] = []
         let rec = a.recommend.map { $0.uppercased() }
         let def = a.defaults?.map { $0.uppercased() }
@@ -241,7 +245,7 @@ public struct JobBuilder {
         let ids = sections.map { $0.id }
         guard Set(ids).count == ids.count else { throw JobError("question ids must be unique: \(ids)") }
         if a.optional { for i in sections.indices where sections[i].optional == nil { sections[i].optional = true } }
-        return Job(id: a.id, mode: .pick, title: a.title, question: a.question, sections: sections)
+        return Job(id: a.id, mode: .pick, title: title, question: a.question, sections: sections)
     }
 
     /// One image sheet cut into cells. Every cell is an image option that shows only its part of the sheet.
