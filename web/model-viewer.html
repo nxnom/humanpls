@@ -500,6 +500,7 @@ function colorJoints() {
 }
 
 const ray = new T.Raycaster();
+const depthMat = new T.MeshDepthMaterial({ depthPacking: T.BasicDepthPacking });
 function measureClick(p, r, x, y) {
   useCam(r);
   ray.setFromCamera(new T.Vector2((x - r.left) / r.width * 2 - 1, -((y - r.top) / r.height) * 2 + 1), camera);
@@ -536,7 +537,7 @@ function clearMeasure() {
 // ---------- notes (pins) ----------
 function frameNow() { return S.action ? Math.round(S.time * fps()) : null; }
 function hitBone(p, hit) {                 // the bone that moves this spot most (skin weights), else the nearest joint
-  const m = hit.object, g = m.geometry;
+  const m = hit.object, g = m.geometry || {};
   if (m.isSkinnedMesh && g.attributes.skinIndex && hit.face) {
     let best = null, bw = 0;
     for (const v of [hit.face.a, hit.face.b, hit.face.c]) for (let k = 0; k < 4; k++) {
@@ -572,31 +573,74 @@ function noteClick(p, r, x, y) {
   pin.dot.renderOrder = 1002; p.marks.add(pin.dot);
   addPin(pin, x - r.left, y - r.top);
 }
-// an area: rays through a grid inside the box; only the visible surface counts. Each hit is tied to its bone.
+// an area: the vertices whose screen position is inside the box and that lie on the visible surface (a depth image
+// of the box from the GPU; a vertex counts when it is at most 1.5 % of the height behind it) and face the camera.
+// No rays: one render and one pass over the posed vertices, fast also for big meshes (rays froze the page).
+// Each sample is tied to the bone that moves it most.
 function areaSelect(p, r, x0, y0, x1, y1) {
   useCam(r);
-  for (const m of p.meshes) { m.geometry.boundingSphere = null; if (m.isSkinnedMesh) m.computeBoundingSphere(); }
-  const [ax, bx] = [Math.min(x0, x1), Math.max(x0, x1)], [ay, by] = [Math.min(y0, y1), Math.max(y0, y1)];
-  // about 8 px apart on screen, at most 24 per side
-  const NX = Math.max(2, Math.min(24, Math.round((bx - ax) / 8))), NY = Math.max(2, Math.min(24, Math.round((by - ay) / 8)));
-  const samples = [], count = new Map();
-  for (let i = 0; i <= NX; i++) for (let j = 0; j <= NY; j++) {
-    const x = ax + (bx - ax) * i / NX, y = ay + (by - ay) * j / NY;
-    ray.setFromCamera(new T.Vector2((x - r.left) / r.width * 2 - 1, -((y - r.top) / r.height) * 2 + 1), camera);
-    const hit = ray.intersectObjects(p.meshes, false)[0];
-    if (!hit) continue;
-    const bone = hitBone(p, hit);
-    const s = { bone, offset: bone ? bone.worldToLocal(hit.point.clone()) : p.wrap.worldToLocal(hit.point.clone()) };
-    s.rest = bone ? restPoint(p, bone, s.offset) : null;
-    s.local = p.wrap.worldToLocal(hit.point.clone());
-    samples.push(s); if (bone) count.set(bone.name, (count.get(bone.name) || 0) + 1);
+  const ax = Math.min(x0, x1) - r.left, bx = Math.max(x0, x1) - r.left, ay = Math.min(y0, y1) - r.top, by = Math.max(y0, y1) - r.top;
+  const camPos = camera.getWorldPosition(new T.Vector3()), v = new T.Vector3(), sp = new T.Vector3();
+  // the depth of the visible surface inside the box, from the GPU (float target, depth as 1 - z in red)
+  const W = Math.max(1, Math.round(r.width)), H = Math.max(1, Math.round(r.height));
+  const bxi = Math.max(0, Math.floor(ax)), byi = Math.max(0, Math.floor(ay));
+  const bw = Math.max(1, Math.min(W, Math.ceil(bx)) - bxi), bh = Math.max(1, Math.min(H, Math.ceil(by)) - byi);
+  const rt = new T.WebGLRenderTarget(W, H, { type: T.FloatType });
+  const hide = [p.marks, p.joints, p.skelHelper].filter(Boolean), was = hide.map((o) => o.visible);
+  hide.forEach((o) => { o.visible = false; });
+  const oldOverride = p.scene.overrideMaterial, oldBg = p.scene.background;
+  p.scene.overrideMaterial = depthMat; p.scene.background = null;
+  renderer.setRenderTarget(rt); renderer.setScissorTest(false); renderer.setViewport(0, 0, W, H);
+  renderer.setClearColor(0x000000, 1); renderer.clear(); renderer.render(p.scene, camera);
+  const depth = new Float32Array(bw * bh * 4);
+  renderer.readRenderTargetPixels(rt, bxi, H - byi - bh, bw, bh, depth);
+  renderer.setRenderTarget(null); renderer.setScissorTest(true);
+  p.scene.overrideMaterial = oldOverride; p.scene.background = oldBg; hide.forEach((o, i) => { o.visible = was[i]; }); rt.dispose();
+  const lin = (z) => { const nd = z * 2 - 1; return 2 * camera.near * camera.far / (camera.far + camera.near - nd * (camera.far - camera.near)); };
+  const cand = [];
+  const n = new T.Vector3(), toCam = new T.Vector3();
+  for (const m of p.meshes) {
+    const g = m.geometry, pos = g.attributes.position, nor = g.attributes.normal, si = g.attributes.skinIndex, sw = g.attributes.skinWeight;
+    m.updateMatrixWorld();
+    // the normal of a vertex in this pose: rotate it with its main bone (skinned) or with the mesh
+    const nm = (M) => new T.Matrix3().getNormalMatrix(M);
+    const meshN = nm(m.matrixWorld);
+    const boneN = m.isSkinnedMesh ? m.skeleton.bones.map((b, j) => nm(new T.Matrix4().multiplyMatrices(m.matrixWorld, m.bindMatrixInverse)
+      .multiply(b.matrixWorld).multiply(m.skeleton.boneInverses[j]).multiply(m.bindMatrix))) : null;
+    for (let k = 0; k < pos.count; k++) {
+      m.getVertexPosition(k, v);                 // posed (skinning applied for a skinned mesh)
+      v.applyMatrix4(m.matrixWorld);
+      sp.copy(v).project(camera);
+      const sx = (sp.x + 1) / 2 * r.width, sy = (1 - sp.y) / 2 * r.height;
+      if (sx < ax || sx > bx || sy < ay || sy > by || sp.z > 1) continue;
+      let bone = null, bj = -1;
+      if (m.isSkinnedMesh && si) { let bw = 0; for (let c = 0; c < 4; c++) { const w = sw.getComponent(k, c); if (w > bw) { bw = w; bj = si.getComponent(k, c); } } bone = bj >= 0 ? m.skeleton.bones[bj] : null; }
+      if (nor) {                               // only the side that faces the camera
+        n.fromBufferAttribute(nor, k).applyMatrix3(bj >= 0 ? boneN[bj] : meshN);
+        if (n.dot(toCam.subVectors(camPos, v)) <= 0) continue;
+      }
+      const px = Math.min(bw - 1, Math.max(0, Math.floor(sx) - bxi)), py = Math.min(bh - 1, Math.max(0, (bh - 1) - (Math.floor(sy) - byi)));
+      const surf = 1 - depth[(py * bw + px) * 4];             // visible surface depth (0..1) at this pixel
+      const d = lin(sp.z * 0.5 + 0.5) - lin(surf);           // how far behind the visible surface
+      cand.push({ d, w: v.clone(), bone });
+    }
   }
-  if (!samples.length) return;
+  const margin = 0.015 * p.heightUnits * p.wrap.getWorldScale(new T.Vector3()).y;   // 1.5 % of the model height
+  let kept = cand.filter((c) => c.d <= margin);
+  if (!kept.length) return;
+  if (kept.length > 600) { const step = kept.length / 600; kept = Array.from({ length: 600 }, (_, i) => kept[Math.floor(i * step)]); }
+  const samples = [], count = new Map();
+  for (const c of kept) {
+    const bone = c.bone || hitBone(p, { object: {}, point: c.w });
+    const smp = { bone, offset: bone ? bone.worldToLocal(c.w.clone()) : p.wrap.worldToLocal(c.w.clone()), local: p.wrap.worldToLocal(c.w.clone()) };
+    smp.rest = bone ? restPoint(p, bone, smp.offset) : null;
+    samples.push(smp); if (bone) count.set(bone.name, (count.get(bone.name) || 0) + 1);
+  }
   const main = [...count.entries()].sort((a, b) => b[1] - a[1])[0];
-  const box = (pts) => { const b = new T.Box3(); pts.forEach((v) => b.expandByPoint(new T.Vector3(...v))); return b; };
-  const rd = (v) => [v.x, v.y, v.z].map((a) => +a.toFixed(3));
-  const now = box(samples.map((s) => [s.local.x, s.local.y, s.local.z]));
-  const restPts = samples.filter((s) => s.rest).map((s) => s.rest);
+  const box = (pts) => { const b = new T.Box3(); pts.forEach((q) => b.expandByPoint(new T.Vector3(...q))); return b; };
+  const rd = (q) => [q.x, q.y, q.z].map((a) => +a.toFixed(3));
+  const now = box(samples.map((q) => [q.local.x, q.local.y, q.local.z]));
+  const restPts = samples.filter((q) => q.rest).map((q) => q.rest);
   const rb = restPts.length ? box(restPts) : now;
   const pin = { id: String(++pinSeq), key: p.key, action: S.action, frame: frameNow(), bone: main ? main[0] : null,
     point: rd(now.getCenter(new T.Vector3())), rest: rd(rb.getCenter(new T.Vector3())), size: rd(rb.getSize(new T.Vector3())),
@@ -604,7 +648,7 @@ function areaSelect(p, r, x0, y0, x1, y1) {
   const g = new T.BufferGeometry().setAttribute('position', new T.BufferAttribute(new Float32Array(samples.length * 3), 3));
   pin.dot = new T.Points(g, new T.PointsMaterial({ color: 0x00beff, size: 3, sizeAttenuation: false, depthTest: false, transparent: true, opacity: .55 }));
   pin.dot.renderOrder = 1002; p.marks.add(pin.dot);
-  addPin(pin, (x0 + x1) / 2 - r.left, Math.max(y0, y1) - r.top);
+  addPin(pin, (ax + bx) / 2, by);
 }
 function noteFrame() {
   const p = lastPanel || panels.find((q) => q.kind === 'model' && q.ready);
