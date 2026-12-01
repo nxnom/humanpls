@@ -22,6 +22,7 @@ struct ModelPageConfig: Encodable, Equatable {
     var panels: [ModelPanel]
     var action: String?
     var notes = false                 // Note / Note frame buttons: only where the notes go into an answer (show)
+    var landmarks = false             // show --landmarks: named area notes are saved as landmarks on Send
 }
 
 /// The 3D page and its files come from this URL scheme: the page, three.js, config.json, and /f/<absolute path>
@@ -172,7 +173,7 @@ final class ModelLoad: ObservableObject {
     @Published var config: ModelPageConfig?
     @Published var roots: [String] = []
 
-    func prepare(_ items: [Item], pins: [String: [Pin3D]] = [:], notes: Bool = false) async {
+    func prepare(_ items: [Item], pins: [String: [Pin3D]] = [:], notes: Bool = false, landmarks: Bool = false) async {
         config = nil
         steps = items.filter { $0.kind == .model && ModelConverter.needsBlender($0.path ?? "") }
             .map { Step(id: $0.key, name: $0.fileName ?? $0.key, state: "waiting") }
@@ -208,7 +209,7 @@ final class ModelLoad: ObservableObject {
         }
         if Task.isCancelled { return }
         self.roots = Array(roots)
-        config = ModelPageConfig(panels: panels, notes: notes)
+        config = ModelPageConfig(panels: panels, notes: notes, landmarks: landmarks)
     }
 
     private func set(_ key: String, _ state: String, failed: Bool = false) {
@@ -221,6 +222,7 @@ struct ModelStage: View {
     let items: [Item]
     /// show: notes the person pins on the models go here (and into the answer). nil: no Note buttons (pick).
     var pins: Binding<[String: [Pin3D]]>? = nil
+    var landmarks = false
     @StateObject private var load = ModelLoad()
     @ObservedObject private var watch = FileWatch.shared
 
@@ -252,7 +254,7 @@ struct ModelStage: View {
         .background(Color(nsColor: .windowBackgroundColor))
         // a file written again (same path) is loaded again
         .task(id: items.map { "\($0.key)\($0.path ?? "")\(watch.version($0.path))" }.joined(separator: "|")) {
-            await load.prepare(items, pins: pins?.wrappedValue ?? [:], notes: pins != nil)
+            await load.prepare(items, pins: pins?.wrappedValue ?? [:], notes: pins != nil, landmarks: landmarks)
         }
     }
 }

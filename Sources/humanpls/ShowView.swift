@@ -11,7 +11,9 @@ final class ShowModel: ObservableObject {
     @Published var selected: Set<String> = []
     @Published var compareMode = 0          // 0 side by side, 1 flip
     @Published var showB = false
-    @Published var state = ShowState()
+    @Published var state = ShowState() {
+        didSet { if oldValue.pins != state.pins { saveLandmarks() } }    // --landmarks: save at once, Send is not needed
+    }
     let store = AnnotationStore()
     var onFinish: (FinishAction, String) -> Void = { _, _ in }
 
@@ -77,6 +79,21 @@ final class ShowModel: ObservableObject {
 
     var text: String { ShowAnswer.make(job: job, state: state) }
 
+    /// show --landmarks: write the named area notes to the file right away (also when the window is closed without
+    /// Send). A landmark note deleted or renamed here is taken out of the file again.
+    private var savedHere: Set<String> = []
+    func saveLandmarks() {
+        guard let file = job.landmarks, let m = items.first(where: { $0.kind == .model }), let path = m.path else { return }
+        let pins = state.pins[m.key] ?? []
+        let now = Landmarks.names(pins)
+        do {
+            try Landmarks.save(to: file, model: path, pins: pins, removing: savedHere.subtracting(now))
+            savedHere = now
+            state.landmarksSaved = now.isEmpty ? "none in this window (drag over a part in Note mode and name it: eye, mouth, nose... or #any_name)"
+                : "saved \(now.sorted().joined(separator: ", ")) to \(AnswerText.quoted(file))"
+        } catch { state.landmarksSaved = "could not save \(AnswerText.quoted(file)): \(error.localizedDescription)" }
+    }
+
     func quickLook() { QuickLook.shared.show(items.compactMap { $0.path }, index: index) }
 
     func finish(_ a: FinishAction) {
@@ -85,13 +102,7 @@ final class ShowModel: ObservableObject {
             for it in items where it.kind == .image {
                 if let p = it.path, store.has(p), let out = store.export(p) { state.annotated[it.key] = out }
             }
-            if let file = job.landmarks, let m = items.first(where: { $0.kind == .model }), let path = m.path {
-                do {
-                    let names = try Landmarks.save(to: file, model: path, pins: state.pins[m.key] ?? [])
-                    state.landmarksSaved = names.isEmpty ? "none saved (name an area note: left eye, mouth, or #any_name)"
-                        : "saved \(names.joined(separator: ", ")) to \(AnswerText.quoted(file))"
-                } catch { state.landmarksSaved = "could not save \(AnswerText.quoted(file)): \(error.localizedDescription)" }
-            }
+            saveLandmarks()
         }
         onFinish(a, text)
     }
@@ -289,11 +300,11 @@ struct ShowRoot: View {
                         Text("F flips A and B  ·  ⌘-click another image to change the pair, or click one image to go back")
                             .font(.caption).foregroundStyle(.secondary).padding(6).frame(maxWidth: .infinity).background(.bar)
                     } else if let group = model.modelGroup {
-                        ModelStage(items: group, pins: $model.state.pins).id(group.map(\.key).joined())
+                        ModelStage(items: group, pins: $model.state.pins, landmarks: model.job.landmarks != nil).id(group.map(\.key).joined())
                         Text("One control bar for all: same Action, time and camera  ·  ⌘-click to add or remove items  ·  click one item to go back")
                             .font(.caption).foregroundStyle(.secondary).padding(6).frame(maxWidth: .infinity).background(.bar)
                     } else if let it = model.current {
-                        ItemViewer(item: it, store: model.store, onMark: { t in model.addMark(it, time: t) }, pins: $model.state.pins).id(it.key)
+                        ItemViewer(item: it, store: model.store, onMark: { t in model.addMark(it, time: t) }, pins: $model.state.pins, landmarks: model.job.landmarks != nil).id(it.key)
                         if it.kind == .video || it.kind == .audio || (it.kind == .url && (Kinds.remoteKind(of: it.url ?? "") == .video || Kinds.remoteKind(of: it.url ?? "") == .audio)) { MarksPanel(model: model, item: it) }
                         Text(hint(it)).font(.caption).foregroundStyle(.secondary).padding(6).frame(maxWidth: .infinity).background(.bar)
                     }

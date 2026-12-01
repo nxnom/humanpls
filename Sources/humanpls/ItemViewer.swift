@@ -8,6 +8,7 @@ struct ItemViewer: View {
     var store: AnnotationStore? = nil               // image drawing tools, when given
     var onMark: ((Double) -> Void)? = nil           // video: M adds a mark, when given
     var pins: Binding<[String: [Pin3D]]>? = nil      // 3D: notes pinned on the model, when given
+    var landmarks = false                            // 3D: show --landmarks
 
     var body: some View {
         if item.kind == .url, let raw = item.url, let url = URL(string: raw), let kind = Kinds.remoteKind(of: raw) {
@@ -38,7 +39,7 @@ struct ItemViewer: View {
         case .video: VideoViewer(path: item.path ?? "", onMark: onMark)
         case .audio: AudioViewer(path: item.path ?? "")
         case .pdf: PDFRep(path: item.path ?? "")
-        case .model: ModelStage(items: [item], pins: pins)
+        case .model: ModelStage(items: [item], pins: pins, landmarks: landmarks)
         case .html: WebRep(path: item.path, html: item.path == nil ? item.text : nil)
         case .markdown, .code, .text: RichText(item: item)
         case .chip:

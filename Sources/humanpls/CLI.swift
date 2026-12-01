@@ -58,10 +58,11 @@ Without --wait, Send pastes the answer into the terminal that ran this command a
   wireframe, skeleton, X-ray, skin weights of one bone, matte / unlit light; info (counts, Actions, textures);
   measuring (two clicks) and bone lengths. Example: compare three generated models with their input image:
     humanpls show --title "Rig check" --compare input.png a.glb b.fbx c.blend
-  Landmarks: with --landmarks FILE.json and one 3D model, area notes named like a body part (left eye, right eye,
-  mouth, nose, left hand...) or "#any_name" are saved to FILE.json when the person sends: bone, center and size in the
-  rest pose, and the vertex numbers of the area. Saved names merge into the file; a file made for another version of
-  the model (different SHA-256) is replaced. Example: humanpls show --title "Mark eyes and mouth" --landmarks hero.landmarks.json hero.glb
+  Landmarks: with --landmarks FILE.json and one 3D model, every area note (a box dragged in Note mode) is a landmark
+  named by its text (mouth, nose, belt buckle -> belt_buckle; eye, ear, hand... get left_/right_ from the side). It is
+  saved to FILE.json at once, Send is not needed: bone, center and size in the rest pose, and the vertex numbers of
+  the area. A deleted note is taken out again. Names merge into the file; a file made for another version of the
+  model (different SHA-256) is replaced. Example: humanpls show --title "Mark eyes and mouth" --landmarks hero.landmarks.json hero.glb
 """
 
 struct CLIFailure: Error { let message: String; let code: Int32 }

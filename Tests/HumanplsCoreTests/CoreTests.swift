@@ -254,8 +254,13 @@ final class CoreTests: XCTestCase {
         XCTAssertEqual(Landmarks.name(for: " Left eye "), "left_eye")
         XCTAssertEqual(Landmarks.name(for: "mouth"), "mouth")
         XCTAssertEqual(Landmarks.name(for: "#Belt buckle"), "belt_buckle")
-        XCTAssertNil(Landmarks.name(for: "torn here"))
+        XCTAssertEqual(Landmarks.name(for: "Belt buckle!"), "belt_buckle")
         XCTAssertNil(Landmarks.name(for: "#"))
+        XCTAssertNil(Landmarks.name(for: "  "))
+        XCTAssertEqual(Landmarks.name(for: "eye", x: 0.09), "left_eye")      // the character's left is +x
+        XCTAssertEqual(Landmarks.name(for: "Eye", x: -0.1), "right_eye")
+        XCTAssertEqual(Landmarks.name(for: "right hand", x: 0.3), "right_hand")   // a side given wins
+        XCTAssertEqual(Landmarks.name(for: "left knee"), "left_knee")
     }
 
     func testLandmarksSaveMergeAndModelCheck() throws {
@@ -268,7 +273,7 @@ final class CoreTests: XCTestCase {
         let eye = Pin3D(id: "2", action: "Idle", frame: 3, bone: "Head", point: [0.1, 1.2, 0.2], rest: [0.1, 1.3, 0.2], size: [0.04, 0.04, 0.02], note: "left eye")
         let other = Pin3D(id: "3", action: "Idle", frame: 3, bone: "Head", point: [0, 1, 0], rest: [0, 1, 0], size: [0.1, 0.1, 0.1], note: "torn here")
         let point = Pin3D(id: "4", action: "Idle", frame: 3, bone: "Head", point: [0, 1, 0], rest: [0, 1, 0], note: "nose")
-        XCTAssertEqual(try Landmarks.save(to: file, model: model, pins: [mouth, other, point]), ["mouth"])
+        XCTAssertEqual(try Landmarks.save(to: file, model: model, pins: [mouth, point]), ["mouth"])     // a point note is not an area
         XCTAssertEqual(try Landmarks.save(to: file, model: model, pins: [eye]), ["left_eye"])     // merged
         var j = try JSONSerialization.jsonObject(with: Data(contentsOf: URL(fileURLWithPath: file))) as! [String: Any]
         var lm = j["landmarks"] as! [String: Any]
@@ -276,6 +281,9 @@ final class CoreTests: XCTestCase {
         let m = lm["mouth"] as! [String: Any]
         XCTAssertEqual(m["bone"] as? String, "Head"); XCTAssertEqual(m["noted_at"] as? String, "Idle f3")
         XCTAssertEqual((m["vertices"] as? [String: [Int]])?["Body"], [5, 7])
+        XCTAssertEqual(try Landmarks.save(to: file, model: model, pins: [other], removing: ["mouth"]), ["torn_here"])   // any name; mouth removed
+        lm = (try JSONSerialization.jsonObject(with: Data(contentsOf: URL(fileURLWithPath: file))) as! [String: Any])["landmarks"] as! [String: Any]
+        XCTAssertEqual(Set(lm.keys), ["left_eye", "torn_here"])
         XCTAssertEqual(j["model_sha256"] as? String, Landmarks.sha256(model))
         // the model changed: old landmarks (vertex numbers) are not kept
         try Data("model v2".utf8).write(to: URL(fileURLWithPath: model))

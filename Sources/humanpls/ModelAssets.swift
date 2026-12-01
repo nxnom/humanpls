@@ -4297,6 +4297,8 @@ select { padding: 1px 4px; max-width: 150px; }
 #side .small { color: var(--muted); font-size: 11px; }
 .hint { color: var(--muted); font-size: 11px; }
 .pin { position: absolute; transform: translate(8px, -50%); padding: 1px 6px; border-radius: 5px; background: rgba(0,190,255,.92); color: #000; font: 11px -apple-system, sans-serif; white-space: nowrap; max-width: 260px; overflow: hidden; text-overflow: ellipsis; z-index: 3; cursor: pointer; }
+.pin.lm { background: rgba(60,210,110,.95); font-weight: 600; }
+#lmhint { color: #3cd26e; font-size: 11px; margin-left: 4px; }
 .pin.frame { position: static; transform: none; display: inline-block; margin: 2px 0; }
 .pins-frame { position: absolute; left: 6px; bottom: 26px; display: flex; flex-direction: column; align-items: flex-start; z-index: 3; max-width: calc(100% - 12px); }
 .selrect { position: absolute; border: 1.5px dashed #00beff; background: rgba(0,190,255,.12); pointer-events: none; z-index: 4; display: none; }
@@ -4324,7 +4326,8 @@ select { padding: 1px 4px; max-width: 150px; }
     <button id="clear" title="Remove the measurements">Clear</button>
     <span id="notebtns"><div class="sep" style="display:inline-block;vertical-align:middle"></div>
     <button id="note" title="Click a spot on a model, or drag a box over an area (a mouth, a sleeve), to pin a note there. It follows the body. The note goes into the answer with the Action, frame, bone and the spot or area in this frame and in the rest pose (N)">Note</button>
-    <button id="notef" title="A note at this Action and frame, for the model under the mouse (F)">Note frame</button></span>
+    <button id="notef" title="A note at this Action and frame, for the model under the mouse (F)">Note frame</button>
+    <span id="lmhint" style="display:none" title="Note mode: drag a box over a part and name it (mouth, nose, belt buckle, anything). eye, ear, hand... get left/right from the side. Every named area is saved as a landmark at once (green label); deleting it takes it out again.">⚑ Landmarks: drag a box over a part and name it · saved right away</span></span>
     <div class="sep"></div>
     <button id="info" title="File size, counts, Actions, textures, bone lengths (I)">Info</button>
   </div>
@@ -4910,7 +4913,23 @@ function addPin(pin, x, y) {
   else { let box = pin.p.cell.querySelector('.pins-frame'); if (!box) { box = document.createElement('div'); box.className = 'pins-frame'; pin.p.cell.appendChild(box); } box.appendChild(el); }
   renderPin(pin); editPin(pin, x, y);
 }
-function renderPin(pin) { pin.el.textContent = `${pins.indexOf(pin) + 1} · ${pin.note || pinCtx(pin)}`; pin.el.title = pinCtx(pin) + (pin.note ? ' — ' + pin.note : ''); }
+// the same rule as the app (Landmarks.name): which name an area note is saved under, or null
+const LM_PAIRED = new Set(['eye','eyebrow','ear','cheek','hand','foot','arm','leg','knee','elbow','shoulder','wrist','ankle']);
+function lmName(pin) {
+  if (!cfg.landmarks || !pin.size) return null;
+  let t = (pin.note || '').trim().toLowerCase(); if (t.startsWith('#')) t = t.slice(1);
+  let n = t.split(/[^\p{L}\p{N}]+/u).filter(Boolean).join('_'); if (!n) return null;
+  if (n.endsWith('s') && LM_PAIRED.has(n.slice(0, -1))) n = n.slice(0, -1);
+  const x = (pin.rest || pin.point || [0])[0];
+  if (LM_PAIRED.has(n)) n = (x >= 0 ? 'left_' : 'right_') + n;
+  return n;
+}
+function renderPin(pin) {
+  const lm = lmName(pin);
+  pin.el.classList.toggle('lm', !!lm);
+  pin.el.textContent = `${pins.indexOf(pin) + 1} · ${lm ? '⚑ ' + lm : pin.note || pinCtx(pin)}`;
+  pin.el.title = pinCtx(pin) + (pin.note ? ' — ' + pin.note : '') + (lm ? ' (saved as landmark ' + lm + ')' : '');
+}
 function goToPin(pin) {
   if (pin.action !== S.action) setAction(pin.action);
   if (pin.action && pin.frame != null) { S.time = pin.frame / fps(); S.playing = false; refreshButtons(); pose(); }
@@ -5094,6 +5113,7 @@ $('#clear').onclick = clearMeasure;
 $('#note').onclick = () => { S.note = !S.note; if (S.note) S.measure = false; controls.enableRotate = controls.enablePan = !S.note; refreshButtons(); };
 $('#notef').onclick = noteFrame;
 if (!cfg.notes) $('#notebtns').style.display = 'none';
+if (cfg.landmarks) $('#lmhint').style.display = '';
 $('#info').onclick = () => toggleInfo();
 $('#play').onclick = () => { S.playing = !S.playing; refreshButtons(); pose(); };
 const step = (d) => { S.playing = false; const D = duration(); S.time = D ? ((S.time + d / fps()) % D + D) % D : 0; refreshButtons(); pose(); };
