@@ -18,7 +18,7 @@ In JSON a question can have `"slice": "auto"` or `"4x3"` and exactly one item wi
 
 An OPTION is `path`, `path::label`, `text:Aung` or `text:Aung::note`. A leading `*` marks it recommended (it starts picked).
 Short text (up to 80 characters, one line) is shown as a big chip, longer text as a text card.
-Kinds are chosen from the file extension: image, video, audio, markdown, code (language from the extension), html, pdf, text.
+Kinds are chosen from the file extension: image, video, audio, markdown, code (language from the extension), html, pdf, text, model (`.glb`, `.gltf`, `.fbx`, `.blend`; the last two are converted to GLB with Blender by the app).
 An unknown extension is text if the start of the file is UTF-8 text, else a generic file card.
 
 Every question has a built-in **None of these: make new options** choice (key `0`). The answer then says `none of these: try again`.

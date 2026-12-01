@@ -10,6 +10,9 @@ public enum Kinds {
     static let video: Set<String> = ["mp4", "mov", "m4v", "webm", "mkv"]
     static let audio: Set<String> = ["wav", "mp3", "m4a", "aiff", "aif", "aac", "flac", "ogg", "caf"]
     static let markdown: Set<String> = ["md", "markdown"]
+    public static let model: Set<String> = ["glb", "gltf", "fbx", "blend"]
+    /// 3D files the viewer cannot read itself: Blender converts them to GLB first.
+    public static let needsBlender: Set<String> = ["fbx", "blend"]
     static let html: Set<String> = ["html", "htm"]
     static let text: Set<String> = ["txt", "log", "csv"]
     static let code: [String: String] = [
@@ -25,6 +28,7 @@ public enum Kinds {
         if image.contains(ext) { return (.image, nil) }
         if video.contains(ext) { return (.video, nil) }
         if audio.contains(ext) { return (.audio, nil) }
+        if model.contains(ext) { return (.model, nil) }
         if markdown.contains(ext) { return (.markdown, nil) }
         if html.contains(ext) { return (.html, nil) }
         if ext == "pdf" { return (.pdf, nil) }
@@ -323,6 +327,14 @@ public struct JobBuilder {
 
     // MARK: show
 
+    /// What a 3D compare grid shows: the models, plus the images and videos next to them. Images come first
+    /// (for example the image the models were made from), then the rest in the given order.
+    public static func compareGroup(_ items: [Item]) -> [Item] {
+        guard items.contains(where: { $0.kind == .model }) else { return [] }
+        let all = items.filter { $0.kind == .model || $0.kind == .image || $0.kind == .video }
+        return all.filter { $0.kind == .image } + all.filter { $0.kind != .image }
+    }
+
     /// Files and folders to look at. Folders are expanded (not recursive), sorted by name.
     /// The title is required: it is the name of this popup in the menu bar history, the tab and `humanpls list`.
     public func show(id: String?, title: String?, paths: [String], compare: Bool = false) throws -> Job {
@@ -362,7 +374,13 @@ public struct JobBuilder {
             }
         }
         let jid = id ?? "show-\(Int(Date().timeIntervalSince1970))"
-        if compare, items.filter({ $0.kind == .image }).count < 2 { throw JobError("--compare needs at least two images") }
+        if compare {
+            if items.contains(where: { $0.kind == .model }) {
+                if Self.compareGroup(items).count < 2 { throw JobError("--compare needs at least two items: 3D models, or a model with an image or video") }
+            } else if items.filter({ $0.kind == .image }).count < 2 {
+                throw JobError("--compare needs at least two images, or 3D models")
+            }
+        }
         var job = Job(id: jid, mode: .show, title: title, sections: [Question(id: "files", title: "Files", multi: false, items: items)])
         if compare { job.compare = true }
         return job

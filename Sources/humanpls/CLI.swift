@@ -8,9 +8,10 @@ humanpls \(version): ask a human to pick between options, or just look at files.
 
 Usage:
   humanpls pick --id ID --title TEXT [options] OPTION...   ask a question (a popup opens)
-  humanpls show --title TEXT [--id ID] [--compare] FILE_OR_FOLDER...   look at images, video, audio, text, markdown, code
+  humanpls show --title TEXT [--id ID] [--compare] FILE_OR_FOLDER...   look at images, video, audio, text, markdown, code, 3D
                                                  --title is required: a short name for this popup, shown in the tab and the history
-                                                 --compare opens the first two images side by side
+                                                 --compare opens the first two images side by side; with 3D models: all models
+                                                 in one grid (same Action, time and camera), images and videos next to them
   humanpls reopen [ID]                           open the last popup again (or one from the history)
   humanpls list                                  recent popups
   humanpls quit                                  quit the menu bar app
@@ -48,6 +49,15 @@ Built in, do not add them as options:
     on a question in JSON) only when "no pick" is a valid answer.
 
 Without --wait, Send pastes the answer into the terminal that ran this command and presses Enter.
+
+3D models (show and pick):
+  .glb and .gltf are shown as they are. .fbx and .blend are converted to GLB with Blender in the background
+  ($BLENDER, /Applications/Blender.app, or `blender` on PATH): the armature, the skinned meshes and all Actions.
+  The result is cached by file hash, so a second show is instant.
+  The viewer: orbit, zoom, pan, camera presets, Spin; every Action with play, frame scrubber and speed;
+  wireframe, skeleton, X-ray, skin weights of one bone, matte / unlit light; info (counts, Actions, textures);
+  measuring (two clicks) and bone lengths. Example: compare three generated models with their input image:
+    humanpls show --title "Rig check" --compare input.png a.glb b.fbx c.blend
 """
 
 struct CLIFailure: Error { let message: String; let code: Int32 }
@@ -80,6 +90,7 @@ func callerEnv() -> ClientEnv {
     env.bundleId = e["__CFBundleIdentifier"]
     env.autoAnswer = e["HUMANPLS_AUTOANSWER"]
     env.autoDelay = e["HUMANPLS_AUTOANSWER_DELAY"].flatMap(Double.init)
+    if let b = e["BLENDER"], !b.isEmpty { env.blender = (b as NSString).expandingTildeInPath }
     return env
 }
 

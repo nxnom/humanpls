@@ -112,6 +112,7 @@ final class Controller {
 
     func open(job: Job, picks: Picks? = nil, env: ClientEnv, wait: Bool, reply: @escaping (Response) -> Void) {
         open[job.id]?.finish(.cancel, "", nil)           // same id again: replace the old popup
+        if let b = env.blender, !b.isEmpty { UserDefaults.standard.set(b, forKey: ModelConverter.blenderKey) }   // $BLENDER of the caller
         history.save(HistoryEntry(job: job, picks: picks))
         let files = Controller.files(job)
         files.forEach(Cache.refresh)             // a file may be new at the same path
@@ -279,7 +280,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     func applicationDidFinishLaunching(_ n: Notification) {
         if UnixSocket.connect() != nil { exit(0) }        // already running
-        AnnotationStore.prune(); CellExporter.prune(); Attachments.prune()
+        AnnotationStore.prune(); CellExporter.prune(); Attachments.prune(); ModelConverter.prune()
         do { server = try Server(controller: controller); server?.start() }
         catch { FileHandle.standardError.write(Data("humanpls: \(error)\n".utf8)); exit(1) }
 

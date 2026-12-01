@@ -37,6 +37,7 @@ struct ItemViewer: View {
         case .video: VideoViewer(path: item.path ?? "", onMark: onMark)
         case .audio: AudioViewer(path: item.path ?? "")
         case .pdf: PDFRep(path: item.path ?? "")
+        case .model: ModelStage(items: [item])
         case .html: WebRep(path: item.path, html: item.path == nil ? item.text : nil)
         case .markdown, .code, .text: RichText(item: item)
         case .chip:

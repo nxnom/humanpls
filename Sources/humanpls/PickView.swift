@@ -277,6 +277,17 @@ struct OptionCard: View {
                 }
                 .task { if let p = item.path { thumb = await Cache.thumb(p) } }
                 .sheet(isPresented: $zoom) { ImageSheet(path: item.path ?? "", title: "\(item.key)  \(title)", store: model.store) }
+        case .model:
+            // a web view per card would be heavy (one WebGL context each): open the full viewer in a sheet
+            Color.primary.opacity(0.06).frame(maxWidth: .infinity).frame(height: 150)
+                .overlay {
+                    VStack(spacing: 8) {
+                        Image(systemName: "cube.transparent").font(.system(size: 40)).foregroundStyle(.secondary)
+                        Button { zoom = true } label: { Label("View in 3D", systemImage: "rotate.3d") }.controlSize(.small)
+                    }
+                }
+                .clipShape(RoundedRectangle(cornerRadius: 8))
+                .sheet(isPresented: $zoom) { ModelSheet(item: item, title: "\(item.key)  \(title)") }
         case .video:
             Color.black.frame(maxWidth: .infinity).frame(height: 200)
                 .overlay { if let thumb { Image(nsImage: thumb).resizable().scaledToFit() } }

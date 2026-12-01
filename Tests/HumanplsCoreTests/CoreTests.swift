@@ -286,6 +286,26 @@ final class CoreTests: XCTestCase {
         XCTAssertEqual(back.shapes.first?.color, "#0A84FF")
     }
 
+    func testModelKinds() throws {
+        for n in ["m.glb", "m.gltf", "m.fbx", "m.blend"] { FileManager.default.createFile(atPath: tmp + "/" + n, contents: Data([0])) }
+        let job = try builder().show(id: "m", title: "Rig", paths: ["m.glb", "m.gltf", "m.fbx", "m.blend"])
+        XCTAssertEqual(job.sections[0].items.map { $0.kind }, [.model, .model, .model, .model])
+        XCTAssertEqual(Kinds.needsBlender, ["fbx", "blend"], "glTF is shown as it is, the others go through Blender")
+    }
+
+    func testModelCompareGroupPutsImagesFirst() throws {
+        for n in ["m1.glb", "m2.fbx"] { FileManager.default.createFile(atPath: tmp + "/" + n, contents: Data([0])) }
+        let job = try builder().show(id: "m", title: "Rig", paths: ["m1.glb", "c.mp4", "notes.md", "a.png", "m2.fbx"], compare: true)
+        XCTAssertEqual(job.compare, true)
+        let group = JobBuilder.compareGroup(job.sections[0].items)
+        XCTAssertEqual(group.map { $0.fileName }, ["a.png", "m1.glb", "c.mp4", "m2.fbx"], "the input image first, no markdown")
+        XCTAssertTrue(JobBuilder.compareGroup(try builder().show(id: "x", title: "x", paths: ["a.png", "c.mp4"]).sections[0].items).isEmpty,
+                      "no model, no 3D grid")
+        // one model alone cannot be compared; a model with its input image can
+        XCTAssertThrowsError(try builder().show(id: "m", title: "Rig", paths: ["m1.glb", "notes.md"], compare: true))
+        XCTAssertNoThrow(try builder().show(id: "m", title: "Rig", paths: ["a.png", "m1.glb"], compare: true))
+    }
+
     func testShowCompareNeedsTwoImages() throws {
         try Data([0]).write(to: URL(fileURLWithPath: tmp + "/b.png"))
         let ok = try builder().show(id: "c", title: "Look", paths: ["a.png", "b.png"], compare: true)

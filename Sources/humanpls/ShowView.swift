@@ -17,8 +17,11 @@ final class ShowModel: ObservableObject {
 
     init(job: Job, waiting: Bool) {
         self.job = job; self.waiting = waiting
-        if job.compare == true {
-            selected = Set((job.sections.first?.items ?? []).filter { $0.kind == .image }.prefix(2).map { $0.key })
+        let all = job.sections.first?.items ?? []
+        if job.compare == true, all.contains(where: { $0.kind == .model }) {
+            selected = Set(JobBuilder.compareGroup(all).map { $0.key })
+        } else if job.compare == true {
+            selected = Set(all.filter { $0.kind == .image }.prefix(2).map { $0.key })
         } else if let k = job.sections.first?.items.first?.key { selected = [k] }
     }
 
@@ -27,6 +30,14 @@ final class ShowModel: ObservableObject {
         let picked = items.filter { selected.contains($0.key) }
         guard picked.count == 2, picked.allSatisfy({ $0.kind == .image && fileExists($0.path) }) else { return nil }
         return (picked[0], picked[1])
+    }
+
+    /// Several items picked with Command-click, one of them a 3D model: one grid, one control bar.
+    var modelGroup: [Item]? {
+        let picked = items.filter { selected.contains($0.key) }
+        guard picked.count >= 2, picked.contains(where: { $0.kind == .model }),
+              picked.allSatisfy({ ($0.kind == .model || $0.kind == .image || $0.kind == .video) && fileExists($0.path) }) else { return nil }
+        return JobBuilder.compareGroup(picked)
     }
 
     @Published var focusMark: UUID?
@@ -102,6 +113,7 @@ struct Thumb: View {
                         else { Image(systemName: "link").font(.title3).foregroundStyle(.secondary) }
                     case .file: Image(systemName: "doc").font(.title3).foregroundStyle(.secondary)
                     case .pdf: Image(systemName: "doc.richtext").font(.title3).foregroundStyle(.secondary)
+                    case .model: Image(systemName: "cube.transparent").font(.title3).foregroundStyle(.secondary)
                     default: EmptyView()
                     }
                 }
@@ -269,6 +281,10 @@ struct ShowRoot: View {
                         CompareView(model: model, a: pair.0, b: pair.1)
                         Text("F flips A and B  ·  ⌘-click another image to change the pair, or click one image to go back")
                             .font(.caption).foregroundStyle(.secondary).padding(6).frame(maxWidth: .infinity).background(.bar)
+                    } else if let group = model.modelGroup {
+                        ModelStage(items: group).id(group.map(\.key).joined())
+                        Text("One control bar for all: same Action, time and camera  ·  ⌘-click to add or remove items  ·  click one item to go back")
+                            .font(.caption).foregroundStyle(.secondary).padding(6).frame(maxWidth: .infinity).background(.bar)
                     } else if let it = model.current {
                         ItemViewer(item: it, store: model.store, onMark: { t in model.addMark(it, time: t) }).id(it.key)
                         if it.kind == .video || it.kind == .audio || (it.kind == .url && (Kinds.remoteKind(of: it.url ?? "") == .video || Kinds.remoteKind(of: it.url ?? "") == .audio)) { MarksPanel(model: model, item: it) }
@@ -308,7 +324,7 @@ struct ShowRoot: View {
             if isTypingInTextField() { return .ignored }
             if k.characters.lowercased() == "m", let it = model.current, it.kind == .audio { model.addMark(it); return .handled }
             if k.characters.lowercased() == "f", model.comparePair != nil { model.showB.toggle(); return .handled }
-            if k.characters == " ", let it = model.current, it.kind != .video, it.kind != .audio { model.quickLook(); return .handled }
+            if k.characters == " ", let it = model.current, it.kind != .video, it.kind != .audio, it.kind != .model { model.quickLook(); return .handled }
             return .ignored
         }
     }
@@ -322,6 +338,7 @@ struct ShowRoot: View {
 
     func hint(_ it: Item) -> String {
         switch it.kind {
+        case .model: return "Drag to orbit  ·  scroll to zoom  ·  right-drag to pan  ·  Space play  ·  , . one frame  ·  ⌘-click more models, an image or a video to compare"
         case .image: return "Pinch or scroll to zoom  ·  pick the hand to move  ·  double-click: fit / 100%  ·  ⌘-click a second image to compare"
         case .video: return "J ◀◀   K pause   L ▶▶   (press again for faster)   ·   ← → one frame   ·   Space play   ·   M mark"
         case .audio: return "Click the waveform to seek   ·   M mark"

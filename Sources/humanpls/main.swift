@@ -26,6 +26,8 @@ case "quit":
     runQuit()
 case "selftest":
     MainActor.assumeIsolated { exit(SelfTest.run()) }
+case "snapshot3d":                 // developer check of the 3D viewer, not in the help
+    MainActor.assumeIsolated { Snapshot3D.run(Array(args.dropFirst())) }
 case "doctor":
     runDoctor()
 case "install-cli":

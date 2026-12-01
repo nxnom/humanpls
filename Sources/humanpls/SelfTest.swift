@@ -113,6 +113,16 @@ enum SelfTest {
             pb.releaseGlobally()
         } catch { check("attach test failed: \(error)", false) }
 
+        // 3D viewer: the page, three.js and the Blender script are built in; video seeking needs Range requests
+        check("3d: the page loads three.js and config.json", ModelAssets.page.contains("<script src=\"three.js\">") && ModelAssets.page.contains("config.json"))
+        check("3d: three.js has the glTF loader and orbit controls", ModelAssets.three.contains("GLTFLoader") && ModelAssets.three.contains("OrbitControls"))
+        check("3d: the Blender script exports all Actions", ModelAssets.blenderScript.contains("export_animation_mode=\"ACTIONS\""))
+        check("3d: range bytes=0-99", ModelScheme.parse("bytes=0-99", count: 1000) == 0..<100)
+        check("3d: open range bytes=900-", ModelScheme.parse("bytes=900-", count: 1000) == 900..<1000)
+        check("3d: last 10 bytes", ModelScheme.parse("bytes=-10", count: 1000) == 990..<1000)
+        check("3d: a range past the end is clamped or refused", ModelScheme.parse("bytes=990-5000", count: 1000) == 990..<1000 && ModelScheme.parse("bytes=1000-", count: 1000) == nil)
+        check("3d: a file path in the page URL keeps spaces", ModelScheme.fileURL("/a b/c.glb") == "f/a%20b/c.glb")
+
         // copy file: the clipboard gets the file (like Finder), so Finder can paste a copy and this app can attach it
         do {
             let pb = NSPasteboard(name: NSPasteboard.Name("humanpls-selftest-copy-\(getpid())"))

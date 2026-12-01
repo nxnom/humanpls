@@ -1,0 +1,668 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>3D</title>
+<!--
+  humanpls 3D viewer. One page shows one model, or several models in a grid with one shared control bar
+  (same Action, same time, same camera). Images and videos can sit in the grid next to the models.
+  The app serves this page, three.js, config.json and the files from its own URL scheme: nothing goes to the network.
+  All panels are drawn by ONE WebGL renderer (scissor per cell), so there is one camera and one clock.
+-->
+<style>
+:root { color-scheme: light dark; --bar: rgba(127,127,127,.10); --line: rgba(127,127,127,.28); --fg: #e8e8e8; --muted: #9a9a9a; --accent: #0a84ff; }
+body.light { --fg: #1d1d1f; --muted: #6e6e73; }
+* { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; overflow: hidden; font: 12px/1.35 -apple-system, "SF Pro Text", sans-serif; color: var(--fg); background: #1e1e20; }
+body.light { background: #f2f2f4; }
+#app { display: flex; flex-direction: column; height: 100%; }
+.bar { display: flex; align-items: center; gap: 4px; padding: 5px 6px; background: var(--bar); border-bottom: 1px solid var(--line); flex-wrap: wrap; }
+#bottom { border-top: 1px solid var(--line); border-bottom: 0; flex-direction: column; align-items: stretch; gap: 6px; flex-wrap: nowrap; }
+#bottom .row:last-child { flex-wrap: nowrap; }
+.row { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.sep { width: 1px; height: 18px; background: var(--line); margin: 0 2px; }
+.lbl { color: var(--muted); }
+button, select { font: inherit; color: var(--fg); background: rgba(127,127,127,.16); border: 1px solid var(--line); border-radius: 6px; padding: 2px 7px; cursor: default; }
+button:hover { background: rgba(127,127,127,.26); }
+button.on { background: var(--accent); border-color: var(--accent); color: #fff; }
+button:disabled { opacity: .4; }
+select { padding: 1px 4px; max-width: 150px; }
+#actions { overflow-x: auto; flex-wrap: nowrap; padding-bottom: 2px; }
+#actions button { white-space: nowrap; }
+#scrub { flex: 1; min-width: 160px; accent-color: var(--accent); }
+#time { font: 11px ui-monospace, "SF Mono", Menlo, monospace; color: var(--muted); min-width: 170px; text-align: right; }
+#main { flex: 1; display: flex; min-height: 0; }
+#stage { flex: 1; position: relative; min-width: 0; }
+#canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+#grid { position: absolute; inset: 0; display: grid; gap: 2px; touch-action: none; }
+.cell { position: relative; overflow: hidden; outline: 1px solid var(--line); }
+.cell.media { background: #000; display: flex; align-items: center; justify-content: center; }
+.cell.media img, .cell.media video { max-width: 100%; max-height: 100%; object-fit: contain; pointer-events: none; }
+.turn { position: absolute; top: 5px; right: 6px; padding: 1px 7px; border-radius: 10px; background: rgba(0,0,0,.55); color: #fff; border: 0; font-size: 11px; z-index: 2; }
+.tag { position: absolute; top: 6px; left: 6px; padding: 2px 8px; border-radius: 10px; background: rgba(0,0,0,.55); color: #fff; font-weight: 600; pointer-events: none; max-width: calc(100% - 12px); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.status { position: absolute; left: 0; right: 0; bottom: 8px; text-align: center; color: #fff; text-shadow: 0 1px 2px #000; pointer-events: none; padding: 0 8px; }
+.status.err { color: #ff6b6b; white-space: pre-line; font-size: 11px; }
+.msr { position: absolute; transform: translate(-50%, -130%); padding: 1px 6px; border-radius: 5px; background: rgba(255,200,0,.92); color: #000; font: 11px ui-monospace, Menlo, monospace; pointer-events: none; white-space: nowrap; }
+#tip { position: fixed; padding: 2px 6px; border-radius: 5px; background: rgba(0,0,0,.8); color: #fff; pointer-events: none; display: none; z-index: 5; font: 11px ui-monospace, Menlo, monospace; }
+#side { width: 320px; overflow: auto; border-left: 1px solid var(--line); background: var(--bar); padding: 8px 10px; display: none; }
+#side.open { display: block; }
+#side h3 { font-size: 11px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); margin: 12px 0 4px; }
+#side h3:first-child { margin-top: 0; }
+#side table { border-collapse: collapse; width: 100%; }
+#side td, #side th { text-align: left; padding: 2px 4px; vertical-align: top; border-bottom: 1px solid var(--line); }
+#side th { color: var(--muted); font-weight: 500; }
+#side .num { font-family: ui-monospace, Menlo, monospace; }
+#side .small { color: var(--muted); font-size: 11px; }
+.hint { color: var(--muted); font-size: 11px; }
+</style>
+</head>
+<body>
+<div id="app">
+  <div class="bar" id="top">
+    <button data-cam="front" title="Front (1)">Front</button><button data-cam="side" title="Side (2)">Side</button><button data-cam="back" title="Back (3)">Back</button><button data-cam="upper" title="Upper body (4)">Upper body</button><button data-cam="face" title="Face (5)">Face</button>
+    <button id="spin" title="Turn the camera around the model">Spin</button>
+    <div class="sep"></div>
+    <button id="wire" title="Wireframe (W)">Wireframe</button>
+    <button id="skel" title="Bones as lines, joints as dots. Hover a joint for its name, click it to select the bone (S)">Skeleton</button>
+    <button id="xray" title="See-through mesh, so the bones are visible (X)">X-ray</button>
+    <select id="weights" title="Skin weights of one bone: blue 0 → red 1"><option value="">Weights: off</option></select>
+    <div class="sep"></div>
+    <span class="lbl">Light</span><button data-light="normal" class="on">Normal</button><button data-light="matte">Matte</button><button data-light="unlit">Unlit</button>
+    <button id="bg" title="Dark or light background">Light bg</button>
+    <div class="sep"></div>
+    <button id="measure" title="Click two points on a model to see the distance (M)">Measure</button>
+    <button id="clear" title="Remove the measurements">Clear</button>
+    <div class="sep"></div>
+    <button id="info" title="File size, counts, Actions, textures, bone lengths (I)">Info</button>
+  </div>
+  <div id="main">
+    <div id="stage"><canvas id="canvas"></canvas><div id="grid"></div></div>
+    <div id="side"></div>
+  </div>
+  <div class="bar" id="bottom">
+    <div class="row" id="actions"></div>
+    <div class="row">
+      <button id="prev" title="One frame back (,)">◀︎</button>
+      <button id="play" title="Play / pause (Space)">Pause</button>
+      <button id="next" title="One frame forward (.)">▶︎</button>
+      <input type="range" id="scrub" min="0" max="1" step="0.001" value="0">
+      <span id="time"></span>
+      <div class="sep"></div>
+      <button data-speed="1" class="on">1×</button><button data-speed="0.5">0.5×</button><button data-speed="0.25">0.25×</button>
+    </div>
+  </div>
+</div>
+<div id="tip"></div>
+<script src="three.js"></script>
+<script>
+(async function () {
+'use strict';
+const T = window.THREE;
+const $ = (s) => document.querySelector(s);
+const post = (m) => { try { window.webkit.messageHandlers.hp.postMessage(m); } catch (e) {} };
+window.addEventListener('error', (e) => post({ type: 'error', message: String(e.message) }));
+
+const cfg = await (await fetch('config.json')).json();
+const S = {                               // the shared state: one for all panels
+  action: null, playing: true, time: 0, speed: 1,
+  wire: false, skel: false, xray: false, heat: '', light: 'normal',
+  dark: !window.matchMedia('(prefers-color-scheme: light)').matches,
+  spin: false, measure: false, picked: new Set(),
+};
+if (cfg.background === 'light') S.dark = false;
+
+// ---------- renderer, camera, controls ----------
+const canvas = $('#canvas'), grid = $('#grid'), stage = $('#stage');
+const renderer = new T.WebGLRenderer({ canvas, antialias: true, preserveDrawingBuffer: true });
+renderer.setPixelRatio(window.devicePixelRatio || 1);
+renderer.setScissorTest(true);
+const pmrem = new T.PMREMGenerator(renderer);
+const envTex = pmrem.fromScene(new T.RoomEnvironment(), 0.04).texture;
+const camera = new T.PerspectiveCamera(30, 1, 0.005, 200);
+const controls = new T.OrbitControls(camera, grid);
+controls.enableDamping = true; controls.dampingFactor = 0.12; controls.autoRotateSpeed = 2.5;
+controls.screenSpacePanning = true;
+controls.addEventListener('start', () => { S.view = null; });       // the person moved the camera: keep it on resize
+
+// ---------- panels ----------
+const panels = cfg.panels.map((p, i) => ({ ...p, index: i }));
+const n = panels.length;
+for (const p of panels) {
+  const cell = document.createElement('div');
+  cell.className = 'cell' + (p.kind === 'model' ? '' : ' media');
+  if (p.kind === 'image') { const img = document.createElement('img'); img.src = p.url; cell.appendChild(img); }
+  if (p.kind === 'video') { const v = document.createElement('video'); v.src = p.url; v.muted = true; v.loop = true; v.playsInline = true; v.preload = 'auto'; cell.appendChild(v); p.video = v; }
+  const tag = document.createElement('div'); tag.className = 'tag'; tag.textContent = (n > 1 ? p.key + '  ' : '') + p.label; cell.appendChild(tag);
+  const st = document.createElement('div'); st.className = 'status'; cell.appendChild(st);
+  if (p.kind === 'model') {                  // a model that faces the other way (-Z): turn it, only in this panel
+    const tb = document.createElement('button'); tb.className = 'turn'; tb.textContent = '↻ 180°'; tb.title = 'Turn this model around (it faces the other way)';
+    tb.onpointerdown = (e) => e.stopPropagation();
+    tb.onclick = (e) => { e.stopPropagation(); if (p.ready) { p.turned = !p.turned; p.wrap.rotation.y = p.turned ? Math.PI : 0; tb.classList.toggle('on', p.turned); } };
+    cell.appendChild(tb);
+  }
+  p.cell = cell; p.statusEl = st;
+  grid.appendChild(cell);
+}
+function status(p, text, err) { p.statusEl.textContent = text || ''; p.statusEl.className = 'status' + (err ? ' err' : ''); }
+
+function layout() {
+  const W = stage.clientWidth, H = stage.clientHeight;
+  let best = 1, bestScore = 0;
+  for (let cols = 1; cols <= n; cols++) {                       // the biggest 3:4 (portrait) box per cell
+    const rows = Math.ceil(n / cols), cw = W / cols, ch = H / rows;
+    const s = Math.min(cw / 0.75, ch);
+    if (s > bestScore + 1) { bestScore = s; best = cols; }
+  }
+  grid.style.gridTemplateColumns = `repeat(${best}, 1fr)`;
+  grid.style.gridTemplateRows = `repeat(${Math.ceil(n / best)}, 1fr)`;
+  renderer.setSize(W, H, false);
+}
+new ResizeObserver(() => { layout(); if (S.view) preset(S.view); }).observe(stage);
+layout();
+
+const fmtBytes = (b) => b == null ? '—' : b < 1024 ? b + ' B' : b < 1048576 ? (b / 1024).toFixed(1) + ' KB' : (b / 1048576).toFixed(1) + ' MB';
+const fmtNum = (x) => x.toLocaleString('en-US');
+
+function estimateFps(clip) {
+  let best = Infinity;
+  for (const tr of clip.tracks) {
+    const t = tr.times;
+    for (let i = 1; i < t.length; i++) { const d = t[i] - t[i - 1]; if (d > 1e-4 && d < best) best = d; }
+  }
+  if (!isFinite(best)) return 30;
+  const f = Math.round(1 / best);
+  return Math.min(240, Math.max(1, f));
+}
+
+const loader = new T.GLTFLoader();
+loader.setMeshoptDecoder(T.MeshoptDecoder);
+
+async function loadModel(p) {
+  status(p, 'Loading…');
+  let gltf;
+  try { gltf = await loader.loadAsync(p.url); }
+  catch (e) {
+    const m = String(e && e.message || e);
+    status(p, /draco/i.test(m) ? 'Draco-compressed files are not supported' : 'Could not load: ' + m, true);
+    post({ type: 'error', message: p.label + ': ' + m });
+    return;
+  }
+  status(p, '');
+  const model = gltf.scene || gltf.scenes[0];
+  const scene = new T.Scene();
+  scene.environment = envTex;
+  const hemi = new T.HemisphereLight(0xffffff, 0x444455, 1.2); scene.add(hemi);
+  const key = new T.DirectionalLight(0xffffff, 1.6); key.position.set(2, 4, 3); scene.add(key);
+  // wrap: scale to height 1 and the optional 180° turn. inner: moves the model so its feet center is at 0.
+  const wrap = new T.Group(), inner = new T.Group(); inner.add(model); wrap.add(inner); scene.add(wrap);
+  model.updateMatrixWorld(true);
+
+  // rest pose = the node transforms in the file, before any Action runs
+  const rest = [];
+  model.traverse((o) => rest.push([o, o.position.clone(), o.quaternion.clone(), o.scale.clone()]));
+
+  // normalize: feet at 0, centered, height 1. The same camera then works for all panels.
+  const box = new T.Box3().setFromObject(model, true);
+  const size = box.getSize(new T.Vector3());
+  const h = size.y > 1e-6 ? size.y : Math.max(size.x, size.z, 1e-6);
+  const s = 1 / h;
+  wrap.scale.setScalar(s);
+  const c = box.getCenter(new T.Vector3());
+  inner.position.set(-c.x, -box.min.y, -c.z);
+  if (p.turn) { p.turned = true; wrap.rotation.y = Math.PI; }
+  wrap.updateMatrixWorld(true);
+
+  const meshes = [], skinned = [], bones = [], boneSet = new Set(), geos = new Set(), textures = new Map();
+  model.traverse((o) => {
+    if (o.isMesh) {
+      meshes.push(o); geos.add(o.geometry);
+      if (o.isSkinnedMesh) {
+        skinned.push(o);
+        for (const b of o.skeleton.bones) if (!boneSet.has(b)) { boneSet.add(b); bones.push(b); }
+      }
+      for (const m of [].concat(o.material)) for (const k in m) {
+        const t = m[k];
+        if (t && t.isTexture && t.image && !textures.has(t.uuid)) textures.set(t.uuid, { name: t.name || k, w: t.image.width, h: t.image.height });
+      }
+    }
+  });
+  // bones that are not used by a skin (a bare armature) still count
+  model.traverse((o) => { if (o.isBone && !boneSet.has(o)) { boneSet.add(o); bones.push(o); } });
+
+  let verts = 0, faces = 0;
+  for (const g of geos) { const pos = g.attributes.position; if (!pos) continue; verts += pos.count; faces += (g.index ? g.index.count : pos.count) / 3; }
+
+  // materials: keep the originals, make the other looks once
+  for (const m of meshes) {
+    const orig = m.material;
+    const one = (f) => Array.isArray(orig) ? orig.map(f) : f(orig);
+    m.userData.mats = {
+      normal: one((x) => x.clone()),
+      matte: one((x) => new T.MeshStandardMaterial({ color: 0xc4c4c4, roughness: 0.95, metalness: 0, side: x.side })),
+      unlit: one((x) => new T.MeshBasicMaterial({ map: x.map || null, color: x.color ? x.color.clone() : 0xffffff, transparent: x.transparent, opacity: x.opacity, alphaTest: x.alphaTest || 0, side: x.side })),
+      heat: one((x) => new T.MeshLambertMaterial({ vertexColors: true, side: x.side })),
+    };
+    for (const set of Object.values(m.userData.mats)) for (const x of [].concat(set)) x.userData.base = { transparent: x.transparent, opacity: x.opacity, depthWrite: x.depthWrite };
+    m.userData.origColor = m.geometry.attributes.color || null;
+  }
+
+  const clips = gltf.animations || [];
+  const mixer = new T.AnimationMixer(model);
+  const clipInfo = clips.map((cl) => { const fps = estimateFps(cl); return { name: cl.name || 'Action', clip: cl, fps, frames: Math.round(cl.duration * fps) + 1 }; });
+
+  // skeleton overlay: lines between joints, a dot per joint
+  const skelHelper = bones.length ? new T.SkeletonHelper(model) : null;
+  let joints = null;
+  if (skelHelper) {
+    skelHelper.material.depthTest = false; skelHelper.material.transparent = true; skelHelper.renderOrder = 998; skelHelper.visible = false;
+    scene.add(skelHelper);
+    const g = new T.BufferGeometry();
+    g.setAttribute('position', new T.BufferAttribute(new Float32Array(bones.length * 3), 3));
+    g.setAttribute('color', new T.BufferAttribute(new Float32Array(bones.length * 3), 3));
+    joints = new T.Points(g, new T.PointsMaterial({ size: 7, sizeAttenuation: false, vertexColors: true, depthTest: false, transparent: true }));
+    joints.renderOrder = 999; joints.visible = false; joints.frustumCulled = false;
+    scene.add(joints);
+  }
+
+  // measuring marks live inside the wrapper, so their coordinates are model units
+  const marks = new T.Group(); wrap.add(marks);
+
+  // rest positions of the bones in model units (for bone lengths)
+  const restPos = new Map();
+  for (const b of bones) restPos.set(b.name, wrap.worldToLocal(b.getWorldPosition(new T.Vector3())));
+
+  const head = bones.find((b) => /head/i.test(b.name) && !/(top|end|nub)/i.test(b.name));
+  Object.assign(p, {
+    ready: true, scene, wrap, model, rest, meshes, skinned, bones, mixer, clips: clipInfo, skelHelper, joints, marks,
+    restPos, heightUnits: h, headY: head ? head.getWorldPosition(new T.Vector3()).y : null,
+    stats: { verts, faces, bones: bones.length, textures: [...textures.values()] },
+    measurements: [], pending: null,
+  });
+  applyLook(p);
+}
+
+function restPose(p) {
+  for (const [o, pos, q, sc] of p.rest) { o.position.copy(pos); o.quaternion.copy(q); o.scale.copy(sc); }
+  p.model.traverse((o) => { if (o.morphTargetInfluences) o.morphTargetInfluences.fill(0); });
+}
+
+// ---------- look: lighting, wireframe, x-ray, weights ----------
+function heatColors(p, boneName) {
+  for (const m of p.skinned) {
+    const g = m.geometry, si = g.attributes.skinIndex, sw = g.attributes.skinWeight;
+    if (!si || !sw) continue;
+    const idx = m.skeleton.bones.findIndex((b) => b.name === boneName);
+    const col = new Float32Array(si.count * 3), c = new T.Color();
+    for (let v = 0; v < si.count; v++) {
+      let w = 0;
+      if (idx >= 0) for (let k = 0; k < 4; k++) if (si.getComponent(v, k) === idx) w += sw.getComponent(v, k);
+      w = Math.min(1, Math.max(0, w));
+      c.setHSL((1 - w) * 240 / 360, 1, 0.5, T.SRGBColorSpace);         // blue 0 → red 1
+      col[v * 3] = c.r; col[v * 3 + 1] = c.g; col[v * 3 + 2] = c.b;
+    }
+    m.userData.heatColor = new T.BufferAttribute(col, 3);
+  }
+}
+
+function applyLook(p) {
+  if (!p.ready) return;
+  const heat = S.heat !== '';
+  if (heat && p.heatFor !== S.heat) { heatColors(p, S.heat); p.heatFor = S.heat; }
+  for (const m of p.meshes) {
+    const useHeat = heat && m.isSkinnedMesh && m.userData.heatColor;
+    const set = m.userData.mats[useHeat ? 'heat' : S.light];
+    const g = m.geometry;
+    if (useHeat) g.setAttribute('color', m.userData.heatColor);
+    else if (m.userData.origColor) g.setAttribute('color', m.userData.origColor);
+    else if (g.attributes.color) g.deleteAttribute('color');
+    for (const x of [].concat(set)) {
+      const b = x.userData.base;
+      x.wireframe = S.wire;
+      if (S.xray) { x.transparent = true; x.opacity = Math.min(b.opacity, 0.28); x.depthWrite = false; }
+      else { x.transparent = b.transparent; x.opacity = b.opacity; x.depthWrite = b.depthWrite; }
+      x.needsUpdate = true;
+    }
+    m.material = set;
+  }
+  p.scene.children.forEach((o) => { if (o.isLight) o.visible = S.light !== 'unlit'; });
+  p.scene.environment = S.light === 'normal' ? envTex : null;
+  if (p.skelHelper) { p.skelHelper.visible = S.skel || S.xray; p.joints.visible = S.skel || S.xray; }
+}
+function applyLookAll() { panels.forEach(applyLook); renderInfo(); }
+
+// ---------- animation: one Action name, one clock ----------
+// The same Action in every panel. "Walk" and "walk" are the same Action (exact name first).
+const same = (a, b) => a.toLowerCase() === b.toLowerCase();
+function actionNames() {
+  const names = [];
+  for (const p of panels) if (p.ready) for (const c of p.clips) if (!names.some((x) => same(x, c.name))) names.push(c.name);
+  return names;
+}
+function clipFor(p, name) { return p.clips.find((c) => c.name === name) || p.clips.find((c) => same(c.name, name)); }
+function current(p) { return p.ready && S.action ? clipFor(p, S.action) : null; }
+// The clock runs as long as the longest Action, or the longest video next to the models (a reference video plays
+// to its end; a shorter Action loops inside it).
+function duration() {
+  let d = 0;
+  for (const p of panels) { const c = current(p); if (c) d = Math.max(d, c.clip.duration); }
+  if (d > 0) for (const p of panels) if (p.video && p.video.duration) d = Math.max(d, p.video.duration);
+  return d;
+}
+function fps() { for (const p of panels) { const c = current(p); if (c) return c.fps; } return 30; }
+
+function setAction(name) {
+  S.action = name; S.time = 0;
+  for (const p of panels) {
+    if (!p.ready) continue;
+    p.mixer.stopAllAction(); restPose(p);
+    const c = current(p);
+    if (c) { const a = p.mixer.clipAction(c.clip); a.reset(); a.setLoop(T.LoopRepeat, Infinity); a.play(); }
+    if (p.kind === 'model') status(p, name && !c ? `no Action "${name}"` : '');
+  }
+  pose(); renderActions(); renderInfo();
+}
+function pose() {
+  for (const p of panels) {
+    if (p.ready) { const c = current(p); if (c) p.mixer.setTime(c.clip.duration > 0 ? S.time % c.clip.duration : 0); }
+    if (p.video) syncVideo(p);
+  }
+}
+function syncVideo(p) {
+  const v = p.video;
+  if (!v.duration) return;
+  const want = S.time % v.duration;
+  v.playbackRate = S.speed;
+  if (S.playing && S.action) { if (v.paused) v.play().catch(() => {}); if (Math.abs(v.currentTime - want) > 0.2) v.currentTime = want; }
+  else { if (!v.paused) v.pause(); if (Math.abs(v.currentTime - want) > 0.02) v.currentTime = want; }
+}
+
+function renderActions() {
+  const box = $('#actions'); box.innerHTML = '';
+  const add = (label, name, title) => {
+    const b = document.createElement('button'); b.textContent = label; b.title = title || label;
+    if (S.action === name) b.classList.add('on');
+    b.onclick = () => setAction(name); box.appendChild(b);
+  };
+  add('Rest pose', null, 'The pose in the file, no Action');
+  for (const name of actionNames()) {
+    const have = panels.filter((p) => p.ready && clipFor(p, name)).length;
+    const models = panels.filter((p) => p.ready).length;
+    add(models > 1 && have < models ? `${name} (${have}/${models})` : name, name);
+  }
+}
+
+// ---------- camera presets ----------
+function headY() { for (const p of panels) if (p.ready && p.headY != null) return p.headY; return 0.9; }
+// Models are normalized to height 1 with the feet at 0, so one camera fits all panels.
+// The distance fits the wanted height AND width into the cell (cells can be tall and narrow).
+function preset(name) {
+  const hy = headY();
+  const [ty, h, w, dir] = {
+    front: [0.5, 1.12, 1.05, [0, 0.02, 1]], side: [0.5, 1.12, 1.05, [1, 0.02, 0]], back: [0.5, 1.12, 1.05, [0, 0.02, -1]],
+    upper: [hy - 0.17, 0.52, 0.6, [0, 0.04, 1]], face: [hy, 0.24, 0.24, [0, 0.02, 1]],
+  }[name];
+  const cell = (panels.find((p) => p.kind === 'model') || panels[0]).cell.getBoundingClientRect();
+  const aspect = cell.width / Math.max(1, cell.height), t = Math.tan(T.MathUtils.degToRad(camera.fov / 2));
+  const d = Math.max(h / 2 / t, w / 2 / (t * aspect));
+  const v = new T.Vector3(...dir).normalize().multiplyScalar(d);
+  controls.target.set(0, ty, 0); camera.position.set(v.x, ty + v.y, v.z); controls.update();
+  S.view = name;
+}
+preset('front');
+
+// ---------- picking: joints (hover / click) and measuring ----------
+const tip = $('#tip');
+function cellAt(x, y) {
+  for (const p of panels) { const r = p.cell.getBoundingClientRect(); if (x >= r.left && x < r.right && y >= r.top && y < r.bottom) return [p, r]; }
+  return [null, null];
+}
+function useCam(r) { camera.aspect = r.width / Math.max(1, r.height); camera.updateProjectionMatrix(); camera.updateMatrixWorld(); }
+function nearestJoint(p, r, x, y) {
+  if (!p || !p.ready || !p.joints || !p.joints.visible) return null;
+  useCam(r);
+  let best = null, bd = 9;
+  const v = new T.Vector3();
+  for (const b of p.bones) {
+    b.getWorldPosition(v).project(camera);
+    const sx = r.left + (v.x + 1) / 2 * r.width, sy = r.top + (1 - v.y) / 2 * r.height;
+    const d = Math.hypot(sx - x, sy - y);
+    if (d < bd) { bd = d; best = b; }
+  }
+  return best;
+}
+grid.addEventListener('pointermove', (e) => {
+  const [p, r] = cellAt(e.clientX, e.clientY);
+  const b = nearestJoint(p, r, e.clientX, e.clientY);
+  if (b) { tip.textContent = b.name; tip.style.left = e.clientX + 12 + 'px'; tip.style.top = e.clientY + 10 + 'px'; tip.style.display = 'block'; }
+  else tip.style.display = 'none';
+});
+grid.addEventListener('pointerleave', () => { tip.style.display = 'none'; });
+let down = null;
+grid.addEventListener('pointerdown', (e) => { down = [e.clientX, e.clientY]; });
+grid.addEventListener('pointerup', (e) => {
+  if (!down || Math.hypot(e.clientX - down[0], e.clientY - down[1]) > 4) return;    // a drag orbits, a click picks
+  const [p, r] = cellAt(e.clientX, e.clientY);
+  if (!p) return;
+  const b = nearestJoint(p, r, e.clientX, e.clientY);
+  if (b) { togglePick(b.name); return; }
+  if (S.measure && p.ready) measureClick(p, r, e.clientX, e.clientY);
+});
+function togglePick(name) {
+  if (S.picked.has(name)) S.picked.delete(name); else S.picked.add(name);
+  if (S.heat !== '' && S.picked.has(name)) { S.heat = name; $('#weights').value = name; applyLookAll(); }
+  colorJoints(); renderInfo();
+  if (!$('#side').classList.contains('open')) toggleInfo(true);
+}
+function colorJoints() {
+  for (const p of panels) {
+    if (!p.ready || !p.joints) continue;
+    const col = p.joints.geometry.attributes.color;
+    p.bones.forEach((b, i) => {
+      const on = S.picked.has(b.name), hot = b.name === S.heat;
+      col.setXYZ(i, on ? 1 : hot ? 1 : 0.2, on ? 0.85 : hot ? 0.3 : 0.9, on ? 0 : hot ? 0.3 : 1);
+    });
+    col.needsUpdate = true;
+  }
+}
+
+const ray = new T.Raycaster();
+function measureClick(p, r, x, y) {
+  useCam(r);
+  ray.setFromCamera(new T.Vector2((x - r.left) / r.width * 2 - 1, -((y - r.top) / r.height) * 2 + 1), camera);
+  for (const m of p.meshes) { m.geometry.boundingSphere = null; if (m.isSkinnedMesh) { m.computeBoundingSphere(); } }
+  const hit = ray.intersectObjects(p.meshes, false)[0];
+  if (!hit) return;
+  const local = p.wrap.worldToLocal(hit.point.clone());          // model units
+  if (!p.pending) { p.pending = { a: local, dot: dot(p, local) }; return; }
+  const a = p.pending.a, d = a.distanceTo(local);
+  const geo = new T.BufferGeometry().setFromPoints([a, local]);
+  const line = new T.Line(geo, new T.LineBasicMaterial({ color: 0xffc800, depthTest: false, transparent: true }));
+  line.renderOrder = 1000; p.marks.add(line);
+  const label = document.createElement('div'); label.className = 'msr'; p.cell.appendChild(label);
+  const mm = { a, b: local, d, pct: d / p.heightUnits * 100, objs: [p.pending.dot, dot(p, local), line], label };
+  label.textContent = `${d.toFixed(3)} · ${mm.pct.toFixed(1)}%`;
+  p.measurements.push(mm); p.pending = null;
+  renderInfo();
+}
+function dot(p, v) {
+  const g = new T.BufferGeometry().setFromPoints([v]);
+  const o = new T.Points(g, new T.PointsMaterial({ color: 0xffc800, size: 8, sizeAttenuation: false, depthTest: false, transparent: true }));
+  o.renderOrder = 1001; p.marks.add(o); return o;
+}
+function clearMeasure() {
+  for (const p of panels) {
+    if (!p.ready) continue;
+    for (const o of [...p.marks.children]) { p.marks.remove(o); o.geometry.dispose(); }
+    for (const m of p.measurements) m.label.remove();
+    p.measurements = []; p.pending = null;
+  }
+  renderInfo();
+}
+
+// ---------- info panel ----------
+function boneLen(p, name, restPose) {
+  const b = p.bones.find((x) => x.name === name);
+  if (!b) return null;
+  const child = b.children.find((c) => c.isBone);
+  if (!child) return null;
+  if (restPose) return p.restPos.get(name).distanceTo(p.restPos.get(child.name));
+  const a = p.wrap.worldToLocal(b.getWorldPosition(new T.Vector3())), c = p.wrap.worldToLocal(child.getWorldPosition(new T.Vector3()));
+  return a.distanceTo(c);
+}
+const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
+function renderInfo() {
+  const side = $('#side');
+  if (!side.classList.contains('open')) return;
+  let h = '';
+  for (const p of panels) {
+    h += `<h3>${n > 1 ? esc(p.key) + ' · ' : ''}${esc(p.label)}</h3><table>`;
+    h += `<tr><th>File</th><td class="num">${fmtBytes(p.size)}${p.convertedSize ? ` <span class="small">(GLB ${fmtBytes(p.convertedSize)})</span>` : ''}</td></tr>`;
+    if (p.kind === 'video' && p.video && p.video.duration) h += `<tr><th>Length</th><td class="num">${p.video.duration.toFixed(2)} s</td></tr>`;
+    if (p.kind === 'image') { const im = p.cell.querySelector('img'); if (im && im.naturalWidth) h += `<tr><th>Size</th><td class="num">${im.naturalWidth} × ${im.naturalHeight}</td></tr>`; }
+    if (p.ready) {
+      const st = p.stats;
+      h += `<tr><th>Vertices</th><td class="num">${fmtNum(st.verts)}</td></tr><tr><th>Faces</th><td class="num">${fmtNum(Math.round(st.faces))}</td></tr>`;
+      h += `<tr><th>Bones</th><td class="num">${st.bones}</td></tr>`;
+      h += `<tr><th>Height</th><td class="num">${p.heightUnits.toFixed(3)}</td></tr>`;
+      h += `<tr><th>Actions</th><td>${p.clips.length ? p.clips.map((c) => `${esc(c.name)} <span class="small num">${c.frames} f · ${c.clip.duration.toFixed(2)} s · ${c.fps} fps</span>`).join('<br>') : '<span class="small">none</span>'}</td></tr>`;
+      h += `<tr><th>Textures</th><td>${st.textures.length ? st.textures.map((t) => `<span class="num">${t.w}×${t.h}</span> <span class="small">${esc(t.name)}</span>`).join('<br>') : '<span class="small">none</span>'}</td></tr>`;
+    }
+    h += '</table>';
+    if (p.ready && p.measurements.length) {
+      h += '<table>' + p.measurements.map((m, i) => `<tr><th>Distance ${i + 1}</th><td class="num">${m.d.toFixed(4)} <span class="small">(${m.pct.toFixed(1)}% of height)</span></td></tr>`).join('') + '</table>';
+    }
+  }
+  if (S.picked.size) {
+    const ready = panels.filter((p) => p.ready);
+    h += '<h3>Bone lengths</h3><table><tr><th>Bone</th>' + ready.map((p) => `<th>${n > 1 ? esc(p.key) : 'rest / now'}</th>`).join('') + '</tr>';
+    for (const name of S.picked) {
+      h += `<tr><td>${esc(name)}</td>` + ready.map((p) => {
+        const a = boneLen(p, name, true), b = boneLen(p, name, false);
+        return `<td class="num">${a == null ? '—' : a.toFixed(4) + '<br><span class="small">now ' + b.toFixed(4) + '</span>'}</td>`;
+      }).join('') + '</tr>';
+    }
+    h += '</table><div class="hint">Length = from the bone to its first child bone, in model units. Click a joint again to remove it.</div>';
+  } else {
+    h += '<p class="hint">Turn on Skeleton and click joints to see bone lengths (rest pose and this frame).</p>';
+  }
+  h += '<p class="hint">Distances are in model units (glTF: meters). % is of the model height in the rest pose.</p>';
+  side.innerHTML = h;
+}
+function toggleInfo(on) {
+  const side = $('#side');
+  side.classList.toggle('open', on ?? !side.classList.contains('open'));
+  $('#info').classList.toggle('on', side.classList.contains('open'));
+  renderInfo(); requestAnimationFrame(layout);
+}
+
+// ---------- UI wiring ----------
+function refreshButtons() {
+  $('#wire').classList.toggle('on', S.wire); $('#skel').classList.toggle('on', S.skel); $('#xray').classList.toggle('on', S.xray);
+  $('#spin').classList.toggle('on', S.spin); $('#measure').classList.toggle('on', S.measure);
+  document.querySelectorAll('[data-light]').forEach((b) => b.classList.toggle('on', b.dataset.light === S.light));
+  document.querySelectorAll('[data-speed]').forEach((b) => b.classList.toggle('on', +b.dataset.speed === S.speed));
+  $('#play').textContent = S.playing ? 'Pause' : 'Play';
+  $('#bg').textContent = S.dark ? 'Light bg' : 'Dark bg';
+  document.body.classList.toggle('light', !S.dark);
+  grid.style.cursor = S.measure ? 'crosshair' : '';
+}
+document.querySelectorAll('[data-cam]').forEach((b) => b.onclick = () => preset(b.dataset.cam));
+document.querySelectorAll('[data-light]').forEach((b) => b.onclick = () => { S.light = b.dataset.light; applyLookAll(); refreshButtons(); });
+document.querySelectorAll('[data-speed]').forEach((b) => b.onclick = () => { S.speed = +b.dataset.speed; refreshButtons(); });
+$('#spin').onclick = () => { S.spin = !S.spin; controls.autoRotate = S.spin; refreshButtons(); };
+$('#wire').onclick = () => { S.wire = !S.wire; applyLookAll(); refreshButtons(); };
+$('#skel').onclick = () => { S.skel = !S.skel; applyLookAll(); refreshButtons(); };
+$('#xray').onclick = () => { S.xray = !S.xray; applyLookAll(); refreshButtons(); };
+$('#weights').onchange = (e) => { S.heat = e.target.value; applyLookAll(); colorJoints(); };
+$('#bg').onclick = () => { S.dark = !S.dark; refreshButtons(); };
+$('#measure').onclick = () => { S.measure = !S.measure; refreshButtons(); };
+$('#clear').onclick = clearMeasure;
+$('#info').onclick = () => toggleInfo();
+$('#play').onclick = () => { S.playing = !S.playing; refreshButtons(); pose(); };
+const step = (d) => { S.playing = false; const D = duration(); S.time = D ? ((S.time + d / fps()) % D + D) % D : 0; refreshButtons(); pose(); };
+$('#prev').onclick = () => step(-1); $('#next').onclick = () => step(1);
+const scrub = $('#scrub');
+scrub.oninput = () => { S.time = +scrub.value; S.playing = false; refreshButtons(); pose(); };
+window.addEventListener('keydown', (e) => {
+  if (e.metaKey || e.ctrlKey || e.altKey || /INPUT|SELECT/.test(e.target.tagName) && e.key !== ' ') return;
+  const k = e.key.toLowerCase();
+  const act = { ' ': () => $('#play').click(), ',': () => step(-1), '.': () => step(1), 'w': () => $('#wire').click(), 's': () => $('#skel').click(),
+    'x': () => $('#xray').click(), 'm': () => $('#measure').click(), 'i': () => $('#info').click(),
+    '1': () => preset('front'), '2': () => preset('side'), '3': () => preset('back'), '4': () => preset('upper'), '5': () => preset('face') }[k];
+  if (act) { act(); e.preventDefault(); }
+});
+
+function fillBones() {
+  const sel = $('#weights'), keep = S.heat, names = [];
+  for (const p of panels) if (p.ready) for (const b of p.bones) if (!names.includes(b.name)) names.push(b.name);
+  sel.innerHTML = '<option value="">Weights: off</option>' + names.map((x) => `<option>${esc(x)}</option>`).join('');
+  sel.value = keep; sel.disabled = !names.length;
+}
+
+// ---------- the loop ----------
+const timer = new T.Timer();
+const tmp = new T.Vector3(), cr = new T.Vector3();
+function frame() {
+  requestAnimationFrame(frame);
+  timer.update(); const dt = Math.min(0.1, timer.getDelta());
+  const D = duration();
+  if (D > 0 && S.time >= D) { S.time %= D; pose(); }
+  if (S.playing && D > 0) { S.time = (S.time + dt * S.speed) % D; pose(); }
+  else if (S.playing) for (const p of panels) if (p.video) syncVideo(p);
+  scrub.max = D || 1; scrub.step = D ? 1 / fps() : 0.001; scrub.value = S.time; scrub.disabled = !D;
+  const f = fps();
+  $('#time').textContent = D ? `frame ${Math.round(S.time * f)} / ${Math.round(D * f)} · ${S.time.toFixed(2)} s` : (S.action ? '' : 'rest pose');
+  controls.update();
+  const bg = new T.Color(S.dark ? 0x2a2a2e : 0xe9e9ec);
+  const sr = canvas.getBoundingClientRect();
+  renderer.setScissorTest(false); renderer.setClearColor(bg, 1); renderer.clear(); renderer.setScissorTest(true);
+  for (const p of panels) {
+    if (!p.ready) continue;
+    const r = p.cell.getBoundingClientRect();
+    if (r.width < 2 || r.height < 2) continue;
+    const x = r.left - sr.left, y = sr.bottom - r.bottom;
+    renderer.setViewport(x, y, r.width, r.height); renderer.setScissor(x, y, r.width, r.height);
+    useCam(r);
+    if (p.joints && p.joints.visible) {
+      const pos = p.joints.geometry.attributes.position;
+      p.bones.forEach((b, i) => { b.getWorldPosition(tmp); pos.setXYZ(i, tmp.x, tmp.y, tmp.z); });
+      pos.needsUpdate = true;
+    }
+    renderer.setClearColor(bg, 1);
+    renderer.render(p.scene, camera);
+    for (const m of p.measurements) {                       // the distance label sits at the middle of the line
+      cr.copy(m.a).add(m.b).multiplyScalar(0.5); p.wrap.localToWorld(cr).project(camera);
+      m.label.style.left = (cr.x + 1) / 2 * r.width + 'px'; m.label.style.top = (1 - cr.y) / 2 * r.height + 'px';
+      m.label.style.display = cr.z < 1 ? '' : 'none';
+    }
+  }
+}
+refreshButtons(); renderActions();
+requestAnimationFrame(frame);
+
+// load the models, then pick the first Action so something moves
+await Promise.all(panels.filter((p) => p.kind === 'model').map((p) => {
+  if (p.error) { status(p, p.error, true); return null; }
+  return loadModel(p);
+}));
+fillBones(); colorJoints();
+const names = actionNames();
+setAction(names.length ? (cfg.action && names.find((x) => same(x, cfg.action))) || names[0] : null);
+window.HP_READY = true;
+post({ type: 'ready' });
+
+// for tests: a summary of what is loaded
+window.HP_DEBUG = () => JSON.stringify({
+  panels: panels.map((p) => ({ key: p.key, kind: p.kind, ready: !!p.ready, status: p.statusEl.textContent, stats: p.stats,
+    actions: p.clips ? p.clips.map((c) => [c.name, c.frames]) : [], measurements: (p.measurements || []).map((m) => +m.d.toFixed(4)) })),
+  action: S.action, time: S.time, duration: duration(),
+});
+window.HP_TEST = { setAction, preset, togglePick, S, applyLookAll, refreshButtons, measureAt: (i, fx1, fy1, fx2, fy2) => {
+  const p = panels[i], r = p.cell.getBoundingClientRect();
+  measureClick(p, r, r.left + fx1 * r.width, r.top + fy1 * r.height); measureClick(p, r, r.left + fx2 * r.width, r.top + fy2 * r.height);
+}, toggleInfo };
+})();
+</script>
+</body>
+</html>

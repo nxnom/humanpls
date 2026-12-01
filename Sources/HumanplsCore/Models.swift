@@ -12,6 +12,7 @@ public enum ItemKind: String, Codable, Sendable {
     case html
     case pdf
     case url
+    case model     // 3D: .glb / .gltf, or .fbx / .blend (converted to GLB with Blender)
     case file      // anything else: shown with a Quick Look thumbnail, Open and Reveal
 }
 
@@ -76,7 +77,7 @@ public struct Job: Codable, Identifiable, Sendable {
     public var question: String?
     public var sections: [Question]
     public var createdAt: Date
-    public var compare: Bool?            // show: open with the first two images side by side
+    public var compare: Bool?            // show: open with the first two images side by side, or all 3D models (and images, videos) in one grid
 
     public init(id: String, mode: JobMode, title: String? = nil, question: String? = nil, sections: [Question], createdAt: Date = Date()) {
         self.id = id; self.mode = mode; self.title = title; self.question = question
@@ -109,6 +110,7 @@ public struct ClientEnv: Codable, Sendable {
     public var cwd: String?
     public var autoAnswer: String?       // tests only: send, deliver, copy or cancel = answer by itself, no window
     public var autoDelay: Double?        // tests only: seconds to wait before that answer
+    public var blender: String?          // $BLENDER of the caller: the Blender that converts .fbx / .blend
 
     public init(tmuxPane: String? = nil, tmuxSocket: String? = nil, tmuxPath: String? = nil, bundleId: String? = nil,
                 cwd: String? = nil, autoAnswer: String? = nil, autoDelay: Double? = nil) {

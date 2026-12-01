@@ -59,6 +59,8 @@ The picture above is one popup with **four questions** for a website launch. The
 - **Attach files**: every note field, the feedback field and the message field in `show` take files. Click the paperclip, drop files on the field, or press `⌘V` with a copied file or a screenshot. Good for "use this kind of style". The paths come back in the answer as `attached: ...`.
 - **Image sheets**: `--slice auto` cuts one image (a logo grid, a contact sheet) into cells that you pick like separate options. The grid is found from the empty space between the marks. If it is wrong, use `--slice 4x3` (columns x rows) or the Grid steppers on the card. Each cell is trimmed to its content, so a logo is not a small mark in a big white cell. The picked cells are cut out at full resolution into `~/Library/Application Support/humanpls/crops/` and their paths go into the answer. The sheet itself is never copied or changed.
 - **show**: a viewer with a file list. Images: pinch zoom, pen, rectangle, arrow, text, colors, undo; Info panel with the prompt and seed stored in PNG files; A/B compare (side by side with synced zoom, or flip with `F`). Video: J K L (backward, pause, forward, faster on repeat), frame step, `M` to mark a moment with a note. Audio: waveform, marks.
+- **3D models** (`.glb`, `.gltf`, `.fbx`, `.blend`) in `show` and `pick`. `.fbx` and `.blend` are converted to GLB with headless Blender (`$BLENDER`, `/Applications/Blender.app`, or `blender` on PATH): the armature, the skinned meshes (no helper objects like bone shapes) and all Actions, textures packed. The GLB is cached by file hash in `~/Library/Application Support/humanpls/models/`, so a second show is instant. The viewer: orbit, zoom, pan; Front / Side / Back / Upper body / Face and Spin; every Action as a button, Rest pose, play/pause, frame scrubber, `,` `.` one frame, speed 1× / 0.5× / 0.25×, loop; wireframe, skeleton (hover a joint for its name), X-ray, skin weights of one bone (blue 0 → red 1), Normal / Matte / Unlit light, dark or light background; Info with file size, vertex, face and bone counts, Actions with frame counts, texture sizes. **Measure**: click two points for the distance (model units and % of the height); click joints for bone lengths in the rest pose and in this frame.
+- **3D compare**: `show --compare input.png a.glb b.fbx c.blend` (or `⌘`-click items in the list) puts the models in one grid with one control bar: the same Action, the same time and the same camera for all, a label per panel. Images come first (the image the models were made from); a video plays along on the same clock. `↻ 180°` turns one model that faces the other way.
 - URL assets in `--items` JSON and `show` are previewed directly when their URL ends in a known image, video, or audio extension; media is streamed or loaded by the native viewer instead of being downloaded to a project folder. Other URLs remain clickable links.
 - **One window**: when several agents ask at the same time, the popups do not pile up. They are tabs of one window, in the order they arrived. A new popup never takes the place of the one you are working on. When you Send, Copy or cancel, that tab closes and the next one shows; the window closes with its last tab. `⌃⇥` and `⇧⌘]` `⇧⌘[` move between tabs. Hover a tab to see the folder of the agent that asked.
 - **Send**: the answer is pasted into the terminal that ran the command and Enter is pressed. With tmux it goes to the exact pane, even if you switched apps. Otherwise it goes to the terminal app (needs the Accessibility permission). **Copy answer** (`⇧⌘C`) copies the answer text and closes the popup, like Send but without pasting. `--wait` prints the answer instead, for agents that can wait. If the waiting command gives up first (timeout, killed shell), the popup stays open and a later Send pastes the answer into the chat, so it is never lost. Paths with spaces are put in quotes in the answer.
@@ -102,9 +104,11 @@ For developers: `swift build`, `swift test`, `./scripts/e2e.sh`, `./scripts/buil
 Sources/HumanplsCore   job model, option parsing, answer text, history, marks, annotations, socket. No UI. Unit tested.
 Sources/humanpls       the app and the CLI (one binary: no arguments = menu bar app)
 Tests/                 unit tests for the core
-scripts/               install, build-app, e2e, make-logo, gen-vendor
+scripts/               install, build-app, e2e, make-logo, gen-vendor, build-three; blender/to_glb.py (.fbx/.blend to GLB)
 design/logo/           the logo: SVG and PNG of the mark, a dark version, the app icon (AppIcon.icns)
-vendor/                marked and highlight.js, turned into Sources/humanpls/Vendor.swift by scripts/gen-vendor.py
+vendor/                marked and highlight.js, turned into Sources/humanpls/Vendor.swift by scripts/gen-vendor.py;
+                       three.js (one bundle, made by scripts/build-three.sh), turned into Sources/humanpls/ModelAssets.swift
+web/model-viewer.html  the 3D viewer page (also in ModelAssets.swift: run scripts/gen-vendor.py after a change)
 docs/PROTOCOL.md       the CLI, the socket protocol, the JSON options format and the answer text
 ```
 
@@ -112,6 +116,7 @@ docs/PROTOCOL.md       the CLI, the socket protocol, the JSON options format and
 
 - `swift test`: core logic (option parsing, answers, history, PNG text chunks, marks, annotation undo, image-sheet slicing, socket). 43 tests.
 - `./scripts/e2e.sh`: CLI to socket to app to answer, with no window (`HUMANPLS_AUTOANSWER`), including slicing a sheet and exporting a crop. 17 checks. Run it on the built app with `BIN=build/humanpls.app/Contents/MacOS/humanpls ./scripts/e2e.sh`.
+- `humanpls snapshot3d OUT.png [--js CODE] FILE...`: opens the 3D viewer for a moment, prints what loaded (counts, Actions) and saves a picture. For checking the viewer and the Blender conversion.
 - `humanpls selftest`: draws annotations, exports a PNG and checks pixels, color profile and file locations; cuts a cell out of a sheet; checks the Edit menu shortcuts.
 
 The visual parts (layout, clicks, zoom feel) are checked by hand.
