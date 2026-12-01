@@ -78,6 +78,7 @@ public struct Job: Codable, Identifiable, Sendable {
     public var sections: [Question]
     public var createdAt: Date
     public var compare: Bool?            // show: open with the first two images side by side, or all 3D models (and images, videos) in one grid
+    public var landmarks: String?        // show: area notes with a landmark name are saved to this JSON file (one 3D model)
 
     public init(id: String, mode: JobMode, title: String? = nil, question: String? = nil, sections: [Question], createdAt: Date = Date()) {
         self.id = id; self.mode = mode; self.title = title; self.question = question

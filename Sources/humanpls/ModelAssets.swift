@@ -4840,6 +4840,7 @@ function areaSelect(p, r, x0, y0, x1, y1) {
   const lin = (z) => { const nd = z * 2 - 1; return 2 * camera.near * camera.far / (camera.far + camera.near - nd * (camera.far - camera.near)); };
   const cand = [];
   const n = new T.Vector3(), toCam = new T.Vector3();
+  p.meshes.forEach((m, mi) => { if (!m.userData.hpName) m.userData.hpName = m.name || 'mesh' + mi; });
   for (const m of p.meshes) {
     const g = m.geometry, pos = g.attributes.position, nor = g.attributes.normal, si = g.attributes.skinIndex, sw = g.attributes.skinWeight;
     m.updateMatrixWorld();
@@ -4863,12 +4864,14 @@ function areaSelect(p, r, x0, y0, x1, y1) {
       const px = Math.min(bw - 1, Math.max(0, Math.floor(sx) - bxi)), py = Math.min(bh - 1, Math.max(0, (bh - 1) - (Math.floor(sy) - byi)));
       const surf = 1 - depth[(py * bw + px) * 4];             // visible surface depth (0..1) at this pixel
       const d = lin(sp.z * 0.5 + 0.5) - lin(surf);           // how far behind the visible surface
-      cand.push({ d, w: v.clone(), bone });
+      cand.push({ d, w: v.clone(), bone, mesh: m.userData.hpName, k });
     }
   }
   const margin = 0.015 * p.heightUnits * p.wrap.getWorldScale(new T.Vector3()).y;   // 1.5 % of the model height
   let kept = cand.filter((c) => c.d <= margin);
   if (!kept.length) return;
+  const verts = {};                        // every kept vertex, by mesh (for landmarks: which part of the mesh this is)
+  for (const c of kept) (verts[c.mesh] ||= []).push(c.k);
   if (kept.length > 600) { const step = kept.length / 600; kept = Array.from({ length: 600 }, (_, i) => kept[Math.floor(i * step)]); }
   const samples = [], count = new Map();
   for (const c of kept) {
@@ -4885,7 +4888,7 @@ function areaSelect(p, r, x0, y0, x1, y1) {
   const rb = restPts.length ? box(restPts) : now;
   const pin = { id: String(++pinSeq), key: p.key, action: S.action, frame: frameNow(), bone: main ? main[0] : null,
     point: rd(now.getCenter(new T.Vector3())), rest: rd(rb.getCenter(new T.Vector3())), size: rd(rb.getSize(new T.Vector3())),
-    note: '', p, samples, fresh: true };
+    note: '', p, samples, verts, fresh: true };
   const g = new T.BufferGeometry().setAttribute('position', new T.BufferAttribute(new Float32Array(samples.length * 3), 3));
   pin.dot = new T.Points(g, new T.PointsMaterial({ color: 0x00beff, size: 3, sizeAttenuation: false, depthTest: false, transparent: true, opacity: .55 }));
   pin.dot.renderOrder = 1002; p.marks.add(pin.dot);
@@ -4957,7 +4960,7 @@ function removePin(pin) {
 function sendPins() {
   const out = {};
   for (const q of pins) (out[q.key] ||= []).push({ id: q.id, action: q.action || undefined, frame: q.action ? q.frame : undefined,
-    bone: q.bone || undefined, point: q.point || undefined, rest: q.rest || undefined, size: q.size || undefined, note: q.note });
+    bone: q.bone || undefined, point: q.point || undefined, rest: q.rest || undefined, size: q.size || undefined, verts: q.verts || undefined, note: q.note });
   post({ type: 'pins', pins: out });
 }
 function restorePins() {                   // notes made before a reload (the file was written again)

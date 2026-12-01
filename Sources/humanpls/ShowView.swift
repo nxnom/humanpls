@@ -85,6 +85,13 @@ final class ShowModel: ObservableObject {
             for it in items where it.kind == .image {
                 if let p = it.path, store.has(p), let out = store.export(p) { state.annotated[it.key] = out }
             }
+            if let file = job.landmarks, let m = items.first(where: { $0.kind == .model }), let path = m.path {
+                do {
+                    let names = try Landmarks.save(to: file, model: path, pins: state.pins[m.key] ?? [])
+                    state.landmarksSaved = names.isEmpty ? "none saved (name an area note: left eye, mouth, or #any_name)"
+                        : "saved \(names.joined(separator: ", ")) to \(AnswerText.quoted(file))"
+                } catch { state.landmarksSaved = "could not save \(AnswerText.quoted(file)): \(error.localizedDescription)" }
+            }
         }
         onFinish(a, text)
     }

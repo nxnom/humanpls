@@ -27,11 +27,12 @@ public struct Pin3D: Codable, Identifiable, Hashable, Sendable {
     public var point: [Double]?       // model units, x y z, in the pose of that frame
     public var rest: [Double]?        // the same spot in the rest pose (the same for every Action)
     public var size: [Double]?        // an area (a box dragged over the model): its size in the rest pose, x y z
+    public var verts: [String: [Int]]? // an area: its vertices, by mesh name (vertex order of the model as loaded)
     public var note: String
     public init(id: String, action: String? = nil, frame: Int? = nil, bone: String? = nil, point: [Double]? = nil,
-                rest: [Double]? = nil, size: [Double]? = nil, note: String = "") {
+                rest: [Double]? = nil, size: [Double]? = nil, verts: [String: [Int]]? = nil, note: String = "") {
         self.id = id; self.action = action; self.frame = frame; self.bone = bone; self.point = point; self.rest = rest
-        self.size = size; self.note = note
+        self.size = size; self.verts = verts; self.note = note
     }
 
     public var text: String {
@@ -48,6 +49,7 @@ public struct Pin3D: Codable, Identifiable, Hashable, Sendable {
 
 /// What the person added while looking at files in `show`: marks, annotated copies, and a message.
 public struct ShowState: Codable, Sendable {
+    public var landmarksSaved: String?                // "saved 2 to /path (mouth, left_eye)", added to the answer
     public var marks: [String: [Mark]] = [:]          // item key -> marks, in time order
     public var pins: [String: [Pin3D]] = [:]          // item key -> notes on a 3D model, in the order made
     public var annotated: [String: String] = [:]      // item key -> path of the annotated PNG
@@ -87,6 +89,7 @@ public enum ShowAnswer {
             if !parts.isEmpty { lines.append("\(it.fileName ?? it.key): " + parts.joined(separator: "; ")) }
             if let a = state.annotated[it.key] { lines.append("\(it.fileName ?? it.key): annotated \(AnswerText.quoted(a))") }
         }
+        if let l = state.landmarksSaved { lines.append("landmarks: \(l)") }
         let m = state.message.trimmingCharacters(in: .whitespacesAndNewlines)
         if !m.isEmpty { lines.append(m) }
         if let a = AnswerText.attached(state.files) { lines.append(a) }

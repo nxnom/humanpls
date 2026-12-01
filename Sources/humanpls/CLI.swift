@@ -8,7 +8,7 @@ humanpls \(version): ask a human to pick between options, or just look at files.
 
 Usage:
   humanpls pick --id ID --title TEXT [options] OPTION...   ask a question (a popup opens)
-  humanpls show --title TEXT [--id ID] [--compare] FILE_OR_FOLDER...   look at images, video, audio, text, markdown, code, 3D
+  humanpls show --title TEXT [--id ID] [--compare] [--landmarks FILE.json] FILE_OR_FOLDER...   look at images, video, audio, text, markdown, code, 3D
                                                  --title is required: a short name for this popup, shown in the tab and the history
                                                  --compare opens the first two images side by side; with 3D models: all models
                                                  in one grid (same Action, time and camera), images and videos next to them
@@ -58,6 +58,10 @@ Without --wait, Send pastes the answer into the terminal that ran this command a
   wireframe, skeleton, X-ray, skin weights of one bone, matte / unlit light; info (counts, Actions, textures);
   measuring (two clicks) and bone lengths. Example: compare three generated models with their input image:
     humanpls show --title "Rig check" --compare input.png a.glb b.fbx c.blend
+  Landmarks: with --landmarks FILE.json and one 3D model, area notes named like a body part (left eye, right eye,
+  mouth, nose, left hand...) or "#any_name" are saved to FILE.json when the person sends: bone, center and size in the
+  rest pose, and the vertex numbers of the area. Saved names merge into the file; a file made for another version of
+  the model (different SHA-256) is replaced. Example: humanpls show --title "Mark eyes and mouth" --landmarks hero.landmarks.json hero.glb
 """
 
 struct CLIFailure: Error { let message: String; let code: Int32 }
@@ -203,11 +207,13 @@ func runShow(_ argv: [String]) {
     var id: String?, title: String?
     var paths: [String] = []
     var wait = false, dump = false, compare = false
+    var landmarks: String?
     var i = 0
     while i < argv.count {
         let s = argv[i]
         switch s {
         case "--compare": compare = true
+        case "--landmarks": i += 1; if i < argv.count { landmarks = argv[i] }
         case "--id": i += 1; if i < argv.count { id = argv[i] }
         case "--title": i += 1; if i < argv.count { title = argv[i] }
         case "--wait": wait = true
@@ -219,7 +225,7 @@ func runShow(_ argv: [String]) {
         i += 1
     }
     let job: Job
-    do { job = try JobBuilder().show(id: id, title: title, paths: paths, compare: compare) } catch { fail("\(error)") }
+    do { job = try JobBuilder().show(id: id, title: title, paths: paths, compare: compare, landmarks: landmarks) } catch { fail("\(error)") }
     submit(job, wait: wait, timeout: nil, dump: dump)
 }
 

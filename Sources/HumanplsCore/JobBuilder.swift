@@ -337,7 +337,7 @@ public struct JobBuilder {
 
     /// Files and folders to look at. Folders are expanded (not recursive), sorted by name.
     /// The title is required: it is the name of this popup in the menu bar history, the tab and `humanpls list`.
-    public func show(id: String?, title: String?, paths: [String], compare: Bool = false) throws -> Job {
+    public func show(id: String?, title: String?, paths: [String], compare: Bool = false, landmarks: String? = nil) throws -> Job {
         let title = (title ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
         guard !title.isEmpty else {
             throw JobError("show needs --title TEXT: a short name for what the person is looking at (for example --title \"Login page, dark mode\")")
@@ -383,6 +383,13 @@ public struct JobBuilder {
         }
         var job = Job(id: jid, mode: .show, title: title, sections: [Question(id: "files", title: "Files", multi: false, items: items)])
         if compare { job.compare = true }
+        if let l = landmarks {
+            guard items.filter({ $0.kind == .model }).count == 1 else {
+                throw JobError("--landmarks needs exactly one 3D model in the show (the landmarks belong to that model)")
+            }
+            guard l.lowercased().hasSuffix(".json") else { throw JobError("--landmarks FILE must be a .json file") }
+            job.landmarks = resolve(l)
+        }
         return job
     }
 }

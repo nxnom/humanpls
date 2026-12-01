@@ -250,6 +250,55 @@ final class CoreTests: XCTestCase {
                        "[look]\nhero.glb: Walk f10 at mixamorig:LeftArm (0.120, 1.050, 0.020) rest (0.150, 1.300, 0.020) \"torn here\"; Idle f30 \"head tilts\"; rest pose at Hips; Idle f2 area at Head (0.000, 1.260, 0.240) rest (0.000, 1.330, 0.230) size (0.080, 0.030, 0.012) \"mouth\"")
     }
 
+    func testLandmarkNames() {
+        XCTAssertEqual(Landmarks.name(for: " Left eye "), "left_eye")
+        XCTAssertEqual(Landmarks.name(for: "mouth"), "mouth")
+        XCTAssertEqual(Landmarks.name(for: "#Belt buckle"), "belt_buckle")
+        XCTAssertNil(Landmarks.name(for: "torn here"))
+        XCTAssertNil(Landmarks.name(for: "#"))
+    }
+
+    func testLandmarksSaveMergeAndModelCheck() throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("lm-\(UUID().uuidString)").path
+        try FileManager.default.createDirectory(atPath: dir, withIntermediateDirectories: true)
+        let model = dir + "/hero.glb", file = dir + "/hero.landmarks.json"
+        try Data("model v1".utf8).write(to: URL(fileURLWithPath: model))
+        let mouth = Pin3D(id: "1", action: "Idle", frame: 3, bone: "Head", point: [0, 1, 0.2], rest: [0, 1.1, 0.2], size: [0.1, 0.03, 0.01],
+                          verts: ["Body": [7, 5]], note: "mouth")
+        let eye = Pin3D(id: "2", action: "Idle", frame: 3, bone: "Head", point: [0.1, 1.2, 0.2], rest: [0.1, 1.3, 0.2], size: [0.04, 0.04, 0.02], note: "left eye")
+        let other = Pin3D(id: "3", action: "Idle", frame: 3, bone: "Head", point: [0, 1, 0], rest: [0, 1, 0], size: [0.1, 0.1, 0.1], note: "torn here")
+        let point = Pin3D(id: "4", action: "Idle", frame: 3, bone: "Head", point: [0, 1, 0], rest: [0, 1, 0], note: "nose")
+        XCTAssertEqual(try Landmarks.save(to: file, model: model, pins: [mouth, other, point]), ["mouth"])
+        XCTAssertEqual(try Landmarks.save(to: file, model: model, pins: [eye]), ["left_eye"])     // merged
+        var j = try JSONSerialization.jsonObject(with: Data(contentsOf: URL(fileURLWithPath: file))) as! [String: Any]
+        var lm = j["landmarks"] as! [String: Any]
+        XCTAssertEqual(Set(lm.keys), ["mouth", "left_eye"])
+        let m = lm["mouth"] as! [String: Any]
+        XCTAssertEqual(m["bone"] as? String, "Head"); XCTAssertEqual(m["noted_at"] as? String, "Idle f3")
+        XCTAssertEqual((m["vertices"] as? [String: [Int]])?["Body"], [5, 7])
+        XCTAssertEqual(j["model_sha256"] as? String, Landmarks.sha256(model))
+        // the model changed: old landmarks (vertex numbers) are not kept
+        try Data("model v2".utf8).write(to: URL(fileURLWithPath: model))
+        XCTAssertEqual(try Landmarks.save(to: file, model: model, pins: [eye]), ["left_eye"])
+        j = try JSONSerialization.jsonObject(with: Data(contentsOf: URL(fileURLWithPath: file))) as! [String: Any]
+        lm = j["landmarks"] as! [String: Any]
+        XCTAssertEqual(Set(lm.keys), ["left_eye"])
+        // the answer mentions it
+        var st = ShowState(); st.landmarksSaved = "saved left_eye to /x.json"
+        let job = Job(id: "look", mode: .show, sections: [Question(id: "q", items: [])])
+        XCTAssertEqual(ShowAnswer.make(job: job, state: st), "[look]\nlandmarks: saved left_eye to /x.json")
+    }
+
+    func testShowLandmarksNeedsOneModel() throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("lm2-\(UUID().uuidString)").path
+        try FileManager.default.createDirectory(atPath: dir, withIntermediateDirectories: true)
+        for f in ["a.glb", "b.glb", "c.png"] { try Data("x".utf8).write(to: URL(fileURLWithPath: dir + "/" + f)) }
+        XCTAssertThrowsError(try JobBuilder().show(id: nil, title: "t", paths: [dir + "/a.glb", dir + "/b.glb"], landmarks: dir + "/l.json"))
+        XCTAssertThrowsError(try JobBuilder().show(id: nil, title: "t", paths: [dir + "/a.glb"], landmarks: dir + "/l.txt"))
+        let job = try JobBuilder().show(id: nil, title: "t", paths: [dir + "/a.glb", dir + "/c.png"], landmarks: dir + "/l.json")
+        XCTAssertEqual(job.landmarks, dir + "/l.json")
+    }
+
     func testShowAnswer() throws {
         let job = try showJob()
         var st = ShowState()
