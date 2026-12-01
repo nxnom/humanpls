@@ -244,9 +244,10 @@ final class CoreTests: XCTestCase {
             Item(key: "A", kind: .model, path: "/tmp/hero.glb")])])
         st.pins["A"] = [Pin3D(id: "1", action: "Walk", frame: 10, bone: "mixamorig:LeftArm", point: [0.12, 1.05, 0.02], rest: [0.15, 1.3, 0.02], note: " torn here "),
                         Pin3D(id: "2", action: "Idle", frame: 30, note: "head tilts"),
-                        Pin3D(id: "3", bone: "Hips")]
+                        Pin3D(id: "3", bone: "Hips"),
+                        Pin3D(id: "4", action: "Idle", frame: 2, bone: "Head", point: [0, 1.26, 0.24], rest: [0, 1.33, 0.23], size: [0.08, 0.03, 0.012], note: "mouth")]
         XCTAssertEqual(ShowAnswer.make(job: job2, state: st),
-                       "[look]\nhero.glb: Walk f10 at mixamorig:LeftArm (0.120, 1.050, 0.020) rest (0.150, 1.300, 0.020) \"torn here\"; Idle f30 \"head tilts\"; rest pose at Hips")
+                       "[look]\nhero.glb: Walk f10 at mixamorig:LeftArm (0.120, 1.050, 0.020) rest (0.150, 1.300, 0.020) \"torn here\"; Idle f30 \"head tilts\"; rest pose at Hips; Idle f2 area at Head (0.000, 1.260, 0.240) rest (0.000, 1.330, 0.230) size (0.080, 0.030, 0.012) \"mouth\"")
     }
 
     func testShowAnswer() throws {

@@ -58,6 +58,7 @@ select { padding: 1px 4px; max-width: 150px; }
 .pin { position: absolute; transform: translate(8px, -50%); padding: 1px 6px; border-radius: 5px; background: rgba(0,190,255,.92); color: #000; font: 11px -apple-system, sans-serif; white-space: nowrap; max-width: 260px; overflow: hidden; text-overflow: ellipsis; z-index: 3; cursor: pointer; }
 .pin.frame { position: static; transform: none; display: inline-block; margin: 2px 0; }
 .pins-frame { position: absolute; left: 6px; bottom: 26px; display: flex; flex-direction: column; align-items: flex-start; z-index: 3; max-width: calc(100% - 12px); }
+.selrect { position: absolute; border: 1.5px dashed #00beff; background: rgba(0,190,255,.12); pointer-events: none; z-index: 4; display: none; }
 .pin-edit { position: absolute; z-index: 6; display: flex; flex-direction: column; gap: 4px; padding: 5px; border-radius: 7px; background: rgba(30,30,32,.95); border: 1px solid var(--line); box-shadow: 0 4px 16px rgba(0,0,0,.4); max-width: calc(100% - 8px); }
 .pin-edit .r { display: flex; gap: 4px; }
 .pin-edit input { font: inherit; width: 240px; min-width: 0; flex: 1; color: #fff; background: #000; border: 1px solid var(--line); border-radius: 5px; padding: 3px 6px; }
@@ -81,13 +82,13 @@ select { padding: 1px 4px; max-width: 150px; }
     <button id="measure" title="Click two points on a model to see the distance (M)">Measure</button>
     <button id="clear" title="Remove the measurements">Clear</button>
     <span id="notebtns"><div class="sep" style="display:inline-block;vertical-align:middle"></div>
-    <button id="note" title="Click a spot on a model to pin a note there (it follows the body). The note goes into the answer with the Action, frame and bone (N)">Note</button>
+    <button id="note" title="Click a spot on a model, or drag a box over an area (a mouth, a sleeve), to pin a note there. It follows the body. The note goes into the answer with the Action, frame, bone and the spot or area in this frame and in the rest pose (N)">Note</button>
     <button id="notef" title="A note at this Action and frame, for the model under the mouse (F)">Note frame</button></span>
     <div class="sep"></div>
     <button id="info" title="File size, counts, Actions, textures, bone lengths (I)">Info</button>
   </div>
   <div id="main">
-    <div id="stage"><canvas id="canvas"></canvas><div id="grid"></div></div>
+    <div id="stage"><canvas id="canvas"></canvas><div id="grid"></div><div class="selrect" id="selrect"></div></div>
     <div id="side"></div>
   </div>
   <div class="bar" id="bottom">
@@ -456,8 +457,22 @@ grid.addEventListener('pointermove', (e) => {
 });
 grid.addEventListener('pointerleave', () => { tip.style.display = 'none'; });
 let down = null;
+const selrect = $('#selrect');
 grid.addEventListener('pointerdown', (e) => { down = [e.clientX, e.clientY]; if (editing) commitEdit(); });
+grid.addEventListener('pointermove', (e) => {
+  if (!S.note || !down || !(e.buttons & 1)) return;      // Note mode: a drag draws the area box
+  const sr = stage.getBoundingClientRect();
+  const x0 = Math.min(down[0], e.clientX), y0 = Math.min(down[1], e.clientY);
+  Object.assign(selrect.style, { display: 'block', left: x0 - sr.left + 'px', top: y0 - sr.top + 'px',
+    width: Math.abs(e.clientX - down[0]) + 'px', height: Math.abs(e.clientY - down[1]) + 'px' });
+});
 grid.addEventListener('pointerup', (e) => {
+  selrect.style.display = 'none';
+  if (S.note && down && Math.hypot(e.clientX - down[0], e.clientY - down[1]) > 4) {
+    const [p, r] = cellAt(down[0], down[1]);
+    if (p && p.ready && p.kind === 'model') areaSelect(p, r, down[0], down[1], e.clientX, e.clientY);
+    down = null; return;
+  }
   if (!down || Math.hypot(e.clientX - down[0], e.clientY - down[1]) > 4) return;    // a drag orbits, a click picks
   const [p, r] = cellAt(e.clientX, e.clientY);
   if (!p) return;
@@ -557,12 +572,46 @@ function noteClick(p, r, x, y) {
   pin.dot.renderOrder = 1002; p.marks.add(pin.dot);
   addPin(pin, x - r.left, y - r.top);
 }
+// an area: rays through a grid inside the box; only the visible surface counts. Each hit is tied to its bone.
+function areaSelect(p, r, x0, y0, x1, y1) {
+  useCam(r);
+  for (const m of p.meshes) { m.geometry.boundingSphere = null; if (m.isSkinnedMesh) m.computeBoundingSphere(); }
+  const [ax, bx] = [Math.min(x0, x1), Math.max(x0, x1)], [ay, by] = [Math.min(y0, y1), Math.max(y0, y1)];
+  // about 8 px apart on screen, at most 24 per side
+  const NX = Math.max(2, Math.min(24, Math.round((bx - ax) / 8))), NY = Math.max(2, Math.min(24, Math.round((by - ay) / 8)));
+  const samples = [], count = new Map();
+  for (let i = 0; i <= NX; i++) for (let j = 0; j <= NY; j++) {
+    const x = ax + (bx - ax) * i / NX, y = ay + (by - ay) * j / NY;
+    ray.setFromCamera(new T.Vector2((x - r.left) / r.width * 2 - 1, -((y - r.top) / r.height) * 2 + 1), camera);
+    const hit = ray.intersectObjects(p.meshes, false)[0];
+    if (!hit) continue;
+    const bone = hitBone(p, hit);
+    const s = { bone, offset: bone ? bone.worldToLocal(hit.point.clone()) : p.wrap.worldToLocal(hit.point.clone()) };
+    s.rest = bone ? restPoint(p, bone, s.offset) : null;
+    s.local = p.wrap.worldToLocal(hit.point.clone());
+    samples.push(s); if (bone) count.set(bone.name, (count.get(bone.name) || 0) + 1);
+  }
+  if (!samples.length) return;
+  const main = [...count.entries()].sort((a, b) => b[1] - a[1])[0];
+  const box = (pts) => { const b = new T.Box3(); pts.forEach((v) => b.expandByPoint(new T.Vector3(...v))); return b; };
+  const rd = (v) => [v.x, v.y, v.z].map((a) => +a.toFixed(3));
+  const now = box(samples.map((s) => [s.local.x, s.local.y, s.local.z]));
+  const restPts = samples.filter((s) => s.rest).map((s) => s.rest);
+  const rb = restPts.length ? box(restPts) : now;
+  const pin = { id: String(++pinSeq), key: p.key, action: S.action, frame: frameNow(), bone: main ? main[0] : null,
+    point: rd(now.getCenter(new T.Vector3())), rest: rd(rb.getCenter(new T.Vector3())), size: rd(rb.getSize(new T.Vector3())),
+    note: '', p, samples, fresh: true };
+  const g = new T.BufferGeometry().setAttribute('position', new T.BufferAttribute(new Float32Array(samples.length * 3), 3));
+  pin.dot = new T.Points(g, new T.PointsMaterial({ color: 0x00beff, size: 3, sizeAttenuation: false, depthTest: false, transparent: true, opacity: .55 }));
+  pin.dot.renderOrder = 1002; p.marks.add(pin.dot);
+  addPin(pin, (x0 + x1) / 2 - r.left, Math.max(y0, y1) - r.top);
+}
 function noteFrame() {
   const p = lastPanel || panels.find((q) => q.kind === 'model' && q.ready);
   if (!p) return;
   addPin({ id: String(++pinSeq), key: p.key, action: S.action, frame: frameNow(), bone: null, point: null, note: '', p, fresh: true }, 12, 40);
 }
-function pinCtx(pin) { return (pin.action ? `${pin.action} f${pin.frame}` : 'rest pose') + (pin.bone ? ' · ' + pin.bone.replace(/^mixamorig:?/, '') : ''); }
+function pinCtx(pin) { return (pin.action ? `${pin.action} f${pin.frame}` : 'rest pose') + (pin.size ? ' · area' : '') + (pin.bone ? ' · ' + pin.bone.replace(/^mixamorig:?/, '') : ''); }
 function addPin(pin, x, y) {
   pins.push(pin);
   const el = document.createElement('div'); el.className = 'pin' + (pin.point ? '' : ' frame');
@@ -623,7 +672,7 @@ function removePin(pin) {
 function sendPins() {
   const out = {};
   for (const q of pins) (out[q.key] ||= []).push({ id: q.id, action: q.action || undefined, frame: q.action ? q.frame : undefined,
-    bone: q.bone || undefined, point: q.point || undefined, rest: q.rest || undefined, note: q.note });
+    bone: q.bone || undefined, point: q.point || undefined, rest: q.rest || undefined, size: q.size || undefined, note: q.note });
   post({ type: 'pins', pins: out });
 }
 function restorePins() {                   // notes made before a reload (the file was written again)
@@ -654,6 +703,18 @@ const pv = new T.Vector3();
 function placePins(p, r) {                 // a pin follows its bone; its label sits next to the dot
   for (const q of pins) {
     if (q.p !== p || !q.point) continue;
+    if (q.samples) {
+      const pos = q.dot.geometry.attributes.position, mid = new T.Vector3();
+      q.samples.forEach((s, i) => {
+        if (s.bone) s.bone.localToWorld(pv.copy(s.offset)); else p.wrap.localToWorld(pv.copy(s.offset));
+        mid.add(pv); const lp = p.wrap.worldToLocal(pv.clone()); pos.setXYZ(i, lp.x, lp.y, lp.z);
+      });
+      pos.needsUpdate = true; q.dot.geometry.computeBoundingSphere();
+      pv.copy(mid.multiplyScalar(1 / q.samples.length)).project(camera);
+      q.el.style.left = (pv.x + 1) / 2 * r.width + 'px'; q.el.style.top = (1 - pv.y) / 2 * r.height + 'px';
+      q.el.style.display = pv.z < 1 ? '' : 'none';
+      continue;
+    }
     if (q.boneObj) q.boneObj.localToWorld(pv.copy(q.offset)); else p.wrap.localToWorld(pv.copy(q.offset));
     const lp = p.wrap.worldToLocal(pv.clone());
     const pos = q.dot.geometry.attributes.position; pos.setXYZ(0, lp.x, lp.y, lp.z); pos.needsUpdate = true;
@@ -740,9 +801,9 @@ $('#skel').onclick = () => { S.skel = !S.skel; applyLookAll(); refreshButtons();
 $('#xray').onclick = () => { S.xray = !S.xray; applyLookAll(); refreshButtons(); };
 $('#weights').onchange = (e) => { S.heat = e.target.value; applyLookAll(); colorJoints(); };
 $('#bg').onclick = () => { S.dark = !S.dark; refreshButtons(); };
-$('#measure').onclick = () => { S.measure = !S.measure; if (S.measure) S.note = false; refreshButtons(); };
+$('#measure').onclick = () => { S.measure = !S.measure; if (S.measure) S.note = false; controls.enableRotate = controls.enablePan = !S.note; refreshButtons(); };
 $('#clear').onclick = clearMeasure;
-$('#note').onclick = () => { S.note = !S.note; if (S.note) S.measure = false; refreshButtons(); };
+$('#note').onclick = () => { S.note = !S.note; if (S.note) S.measure = false; controls.enableRotate = controls.enablePan = !S.note; refreshButtons(); };
 $('#notef').onclick = noteFrame;
 if (!cfg.notes) $('#notebtns').style.display = 'none';
 $('#info').onclick = () => toggleInfo();
@@ -798,7 +859,7 @@ function frame() {
       pos.needsUpdate = true;
     }
     renderer.setClearColor(bg, 1);
-    placePins(p, r);
+    try { placePins(p, r); } catch (err) { if (!window.HP_ERR) { window.HP_ERR = String(err && err.stack || err); post({ type: 'error', message: window.HP_ERR }); } }
     renderer.render(p.scene, camera);
     for (const m of p.measurements) {                       // the distance label sits at the middle of the line
       cr.copy(m.a).add(m.b).multiplyScalar(0.5); p.wrap.localToWorld(cr).project(camera);
@@ -826,14 +887,19 @@ window.HP_DEBUG = () => JSON.stringify({
   panels: panels.map((p) => ({ key: p.key, kind: p.kind, ready: !!p.ready, status: p.statusEl.textContent, stats: p.stats,
     actions: p.clips ? p.clips.map((c) => [c.name, c.frames]) : [], measurements: (p.measurements || []).map((m) => +m.d.toFixed(4)) })),
   action: S.action, time: S.time, duration: duration(),
-  pins: pins.map((q) => ({ key: q.key, action: q.action, frame: q.frame, bone: q.bone, point: q.point, rest: q.rest, note: q.note })),
+  error: window.HP_ERR || null,
+  pins: pins.map((q) => ({ key: q.key, action: q.action, frame: q.frame, bone: q.bone, point: q.point, rest: q.rest, size: q.size, note: q.note })),
 });
 window.HP_TEST = { setAction, preset, togglePick, S, applyLookAll, refreshButtons, measureAt: (i, fx1, fy1, fx2, fy2) => {
   const p = panels[i], r = p.cell.getBoundingClientRect();
   measureClick(p, r, r.left + fx1 * r.width, r.top + fy1 * r.height); measureClick(p, r, r.left + fx2 * r.width, r.top + fy2 * r.height);
-}, toggleInfo, pins, noteAt: (i, fx, fy, text) => {
+}, toggleInfo, pins, place: () => panels.forEach((p) => { if (!p.ready) return; const r = p.cell.getBoundingClientRect(); useCam(r); placePins(p, r); }), noteAt: (i, fx, fy, text) => {
   const p = panels[i], r = p.cell.getBoundingClientRect();
   noteClick(p, r, r.left + fx * r.width, r.top + fy * r.height);
+  if (editing) { editing.inp.value = text; commitEdit(); }
+}, areaAt: (i, fx0, fy0, fx1, fy1, text) => {
+  const p = panels[i], r = p.cell.getBoundingClientRect();
+  areaSelect(p, r, r.left + fx0 * r.width, r.top + fy0 * r.height, r.left + fx1 * r.width, r.top + fy1 * r.height);
   if (editing) { editing.inp.value = text; commitEdit(); }
 }, noteFrame: (text) => { noteFrame(); if (editing) { editing.inp.value = text; commitEdit(); } } };
 })();
