@@ -18,22 +18,25 @@ public struct Mark: Codable, Identifiable, Hashable, Sendable {
 }
 
 /// A note on a 3D model: at a point on the model (near a bone) or only at a moment, in an Action or the rest pose.
-/// In the answer: `Walk f10 at LeftArm (0.12, 1.05, 0.02) "torn here"` or `Idle f30 "head tilts"`.
+/// In the answer: `Walk f10 at LeftArm (0.12, 1.05, 0.02) rest (0.15, 1.30, 0.02) "torn here"` or `Idle f30 "head tilts"`.
 public struct Pin3D: Codable, Identifiable, Hashable, Sendable {
     public var id: String
     public var action: String?        // nil = rest pose
     public var frame: Int?
     public var bone: String?
-    public var point: [Double]?       // model units, x y z
+    public var point: [Double]?       // model units, x y z, in the pose of that frame
+    public var rest: [Double]?        // the same spot in the rest pose (the same for every Action)
     public var note: String
-    public init(id: String, action: String? = nil, frame: Int? = nil, bone: String? = nil, point: [Double]? = nil, note: String = "") {
-        self.id = id; self.action = action; self.frame = frame; self.bone = bone; self.point = point; self.note = note
+    public init(id: String, action: String? = nil, frame: Int? = nil, bone: String? = nil, point: [Double]? = nil,
+                rest: [Double]? = nil, note: String = "") {
+        self.id = id; self.action = action; self.frame = frame; self.bone = bone; self.point = point; self.rest = rest; self.note = note
     }
 
     public var text: String {
         var s = action.map { "\($0) f\(frame ?? 0)" } ?? "rest pose"
         if let b = bone { s += " at \(b)" }
         if let p = point, p.count == 3 { s += String(format: " (%.3f, %.3f, %.3f)", p[0], p[1], p[2]) }
+        if let r = rest, r.count == 3, action != nil { s += String(format: " rest (%.3f, %.3f, %.3f)", r[0], r[1], r[2]) }
         let n = note.trimmingCharacters(in: .whitespacesAndNewlines)
         return n.isEmpty ? s : "\(s) \"\(n)\""
     }

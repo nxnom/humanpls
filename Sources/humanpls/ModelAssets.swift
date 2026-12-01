@@ -4524,11 +4524,15 @@ async function loadModel(p) {
   // rest positions of the bones in model units (for bone lengths)
   const restPos = new Map();
   for (const b of bones) restPos.set(b.name, wrap.worldToLocal(b.getWorldPosition(new T.Vector3())));
+  // rest matrices of the bones in model units: a note's spot in the rest pose = restMat(bone) * (its offset in that bone)
+  wrap.updateMatrixWorld(true);
+  const wrapInv = wrap.matrixWorld.clone().invert(), restMat = new Map();
+  for (const b of bones) restMat.set(b.name, wrapInv.clone().multiply(b.matrixWorld));
 
   const head = bones.find((b) => /head/i.test(b.name) && !/(top|end|nub)/i.test(b.name));
   Object.assign(p, {
     ready: true, scene, wrap, model, rest, meshes, skinned, bones, mixer, clips: clipInfo, skelHelper, joints, marks,
-    restPos, heightUnits: h, headY: head ? head.getWorldPosition(new T.Vector3()).y : null,
+    restPos, restMat, heightUnits: h, headY: head ? head.getWorldPosition(new T.Vector3()).y : null,
     stats: { verts, faces, bones: bones.length, textures: [...textures.values()] },
     measurements: [], pending: null,
   });
@@ -4771,6 +4775,12 @@ function hitBone(p, hit) {                 // the bone that moves this spot most
   for (const b of p.bones || []) { const d = b.getWorldPosition(v).distanceTo(hit.point); if (d < bd) { bd = d; best = b; } }
   return best;
 }
+function restPoint(p, bone, offset) {     // the spot in the rest pose, model units, rounded
+  const m = bone && p.restMat && p.restMat.get(bone.name);
+  if (!m) return null;
+  const v = offset.clone().applyMatrix4(m);
+  return [v.x, v.y, v.z].map((a) => +a.toFixed(3));
+}
 function noteClick(p, r, x, y) {
   useCam(r);
   ray.setFromCamera(new T.Vector2((x - r.left) / r.width * 2 - 1, -((y - r.top) / r.height) * 2 + 1), camera);
@@ -4782,6 +4792,7 @@ function noteClick(p, r, x, y) {
   const pin = { id: String(++pinSeq), key: p.key, action: S.action, frame: frameNow(), bone: bone ? bone.name : null,
     point: [local.x, local.y, local.z].map((v) => +v.toFixed(3)), note: '', p, boneObj: bone,
     offset: bone ? bone.worldToLocal(hit.point.clone()) : local.clone(), fresh: true };
+  pin.rest = bone ? restPoint(p, bone, pin.offset) : pin.point;
   const g = new T.BufferGeometry().setFromPoints([new T.Vector3()]);
   pin.dot = new T.Points(g, new T.PointsMaterial({ color: 0x00beff, size: 11, sizeAttenuation: false, depthTest: false, transparent: true }));
   pin.dot.renderOrder = 1002; p.marks.add(pin.dot);
@@ -4853,18 +4864,17 @@ function removePin(pin) {
 function sendPins() {
   const out = {};
   for (const q of pins) (out[q.key] ||= []).push({ id: q.id, action: q.action || undefined, frame: q.action ? q.frame : undefined,
-    bone: q.bone || undefined, point: q.point || undefined, note: q.note });
+    bone: q.bone || undefined, point: q.point || undefined, rest: q.rest || undefined, note: q.note });
   post({ type: 'pins', pins: out });
 }
 function restorePins() {                   // notes made before a reload (the file was written again)
   for (const p of panels) for (const q of p.pins || []) {
     let boneObj = null, offset = null;
-    if (q.point) {
-      const local = new T.Vector3(...q.point);
+    if (q.point) {                         // from the rest-pose spot (the posed point belongs to its own frame)
+      const local = new T.Vector3(...(q.rest || q.point));
       boneObj = q.bone && p.bones ? p.bones.find((b) => b.name === q.bone) : null;
-      restPose(p); p.wrap.updateMatrixWorld(true);
-      const world = p.wrap.localToWorld(local.clone());
-      offset = boneObj ? boneObj.worldToLocal(world) : local;
+      const m = boneObj && p.restMat.get(boneObj.name);
+      offset = m ? local.clone().applyMatrix4(m.clone().invert()) : local;
     }
     const pin = { ...q, action: q.action || null, frame: q.frame ?? null, bone: q.bone || null, point: q.point || null, p, boneObj, offset };
     if (q.point) {
@@ -5057,7 +5067,7 @@ window.HP_DEBUG = () => JSON.stringify({
   panels: panels.map((p) => ({ key: p.key, kind: p.kind, ready: !!p.ready, status: p.statusEl.textContent, stats: p.stats,
     actions: p.clips ? p.clips.map((c) => [c.name, c.frames]) : [], measurements: (p.measurements || []).map((m) => +m.d.toFixed(4)) })),
   action: S.action, time: S.time, duration: duration(),
-  pins: pins.map((q) => ({ key: q.key, action: q.action, frame: q.frame, bone: q.bone, point: q.point, note: q.note })),
+  pins: pins.map((q) => ({ key: q.key, action: q.action, frame: q.frame, bone: q.bone, point: q.point, rest: q.rest, note: q.note })),
 });
 window.HP_TEST = { setAction, preset, togglePick, S, applyLookAll, refreshButtons, measureAt: (i, fx1, fy1, fx2, fy2) => {
   const p = panels[i], r = p.cell.getBoundingClientRect();
