@@ -58,9 +58,10 @@ select { padding: 1px 4px; max-width: 150px; }
 .pin { position: absolute; transform: translate(8px, -50%); padding: 1px 6px; border-radius: 5px; background: rgba(0,190,255,.92); color: #000; font: 11px -apple-system, sans-serif; white-space: nowrap; max-width: 260px; overflow: hidden; text-overflow: ellipsis; z-index: 3; cursor: pointer; }
 .pin.frame { position: static; transform: none; display: inline-block; margin: 2px 0; }
 .pins-frame { position: absolute; left: 6px; bottom: 26px; display: flex; flex-direction: column; align-items: flex-start; z-index: 3; max-width: calc(100% - 12px); }
-.pin-edit { position: absolute; z-index: 6; display: flex; gap: 4px; padding: 4px; border-radius: 7px; background: rgba(30,30,32,.95); border: 1px solid var(--line); box-shadow: 0 4px 16px rgba(0,0,0,.4); }
-.pin-edit input { font: inherit; width: 230px; color: #fff; background: #000; border: 1px solid var(--line); border-radius: 5px; padding: 3px 6px; }
-.pin-edit .ctx { color: #9a9a9a; font: 10px ui-monospace, Menlo, monospace; align-self: center; white-space: nowrap; }
+.pin-edit { position: absolute; z-index: 6; display: flex; flex-direction: column; gap: 4px; padding: 5px; border-radius: 7px; background: rgba(30,30,32,.95); border: 1px solid var(--line); box-shadow: 0 4px 16px rgba(0,0,0,.4); max-width: calc(100% - 8px); }
+.pin-edit .r { display: flex; gap: 4px; }
+.pin-edit input { font: inherit; width: 240px; min-width: 0; flex: 1; color: #fff; background: #000; border: 1px solid var(--line); border-radius: 5px; padding: 3px 6px; }
+.pin-edit .ctx { color: #9a9a9a; font: 10px ui-monospace, Menlo, monospace; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 </style>
 </head>
 <body>
@@ -451,7 +452,7 @@ grid.addEventListener('pointermove', (e) => {
 });
 grid.addEventListener('pointerleave', () => { tip.style.display = 'none'; });
 let down = null;
-grid.addEventListener('pointerdown', (e) => { down = [e.clientX, e.clientY]; });
+grid.addEventListener('pointerdown', (e) => { down = [e.clientX, e.clientY]; if (editing) commitEdit(); });
 grid.addEventListener('pointerup', (e) => {
   if (!down || Math.hypot(e.clientX - down[0], e.clientY - down[1]) > 4) return;    // a drag orbits, a click picks
   const [p, r] = cellAt(e.clientX, e.clientY);
@@ -568,35 +569,45 @@ function goToPin(pin) {
 }
 let editing = null;
 function editPin(pin, x, y) {
-  closeEdit(false);
+  commitEdit();
   S.playing = false; refreshButtons();
   const box = document.createElement('div'); box.className = 'pin-edit';
   box.onpointerdown = (e) => e.stopPropagation();
   const r = pin.p.cell.getBoundingClientRect();
   const ex = x ?? (parseFloat(pin.el.style.left) || 12), ey = y ?? (parseFloat(pin.el.style.top) || r.height - 60);
-  box.style.left = Math.max(4, Math.min(r.width - 330, ex + 10)) + 'px'; box.style.top = Math.max(4, Math.min(r.height - 40, ey + 10)) + 'px';
   const ctx = document.createElement('span'); ctx.className = 'ctx'; ctx.textContent = `${pins.indexOf(pin) + 1} · ${pinCtx(pin)}`;
-  const inp = document.createElement('input'); inp.placeholder = 'note (Enter to keep, Esc to close)'; inp.value = pin.note;
-  const del = document.createElement('button'); del.textContent = 'Delete'; del.onclick = () => { removePin(pin); closeEdit(false); };
+  const inp = document.createElement('input'); inp.placeholder = 'note · Enter keeps · Esc closes'; inp.value = pin.note;
+  const del = document.createElement('button'); del.textContent = 'Delete'; del.onclick = () => { closeEdit(); removePin(pin); };
   inp.onkeydown = (e) => {
     e.stopPropagation();
-    if (e.key === 'Enter') { pin.note = inp.value.trim(); pin.fresh = false; renderPin(pin); closeEdit(true); }
-    if (e.key === 'Escape') { if (pin.fresh) removePin(pin); closeEdit(false); }
+    if (e.key === 'Enter') commitEdit();
+    if (e.key === 'Escape') { const q = pin; closeEdit(); if (q.fresh) removePin(q); }
   };
-  box.append(ctx, inp, del); pin.p.cell.appendChild(box);
-  editing = { box, pin }; inp.focus();
+  const row = document.createElement('div'); row.className = 'r'; row.append(inp, del);
+  box.append(ctx, row); pin.p.cell.appendChild(box);
+  // next to the click, inside the panel: flip to the left / above when there is no room
+  const bw = box.offsetWidth, bh = box.offsetHeight;
+  let bx = ex + 12, by = ey + 12;
+  if (bx + bw > r.width - 4) bx = ex - 12 - bw;
+  if (by + bh > r.height - 4) by = ey - 12 - bh;
+  box.style.left = Math.max(4, Math.min(r.width - bw - 4, bx)) + 'px'; box.style.top = Math.max(4, Math.min(r.height - bh - 4, by)) + 'px';
+  editing = { box, pin, inp }; inp.focus();
 }
-function closeEdit(save) {
+function closeEdit() { if (editing) { editing.box.remove(); editing = null; } }
+// keep the text; an empty note is not kept: the pin goes away
+function commitEdit() {
   if (!editing) return;
-  editing.box.remove();
-  if (save || !editing.pin.fresh) sendPins();
-  editing = null;
+  const { pin, inp } = editing, text = inp.value.trim();
+  closeEdit();
+  if (!text) { removePin(pin); return; }
+  pin.note = text; pin.fresh = false; renderPin(pin); sendPins();
 }
 function removePin(pin) {
   const i = pins.indexOf(pin); if (i < 0) return;
   pins.splice(i, 1); pin.el.remove();
   if (pin.dot) { pin.p.marks.remove(pin.dot); pin.dot.geometry.dispose(); }
-  pins.forEach(renderPin); sendPins();
+  pins.forEach(renderPin);
+  if (!pin.fresh) sendPins();
 }
 function sendPins() {
   const out = {};
@@ -813,8 +824,8 @@ window.HP_TEST = { setAction, preset, togglePick, S, applyLookAll, refreshButton
 }, toggleInfo, pins, noteAt: (i, fx, fy, text) => {
   const p = panels[i], r = p.cell.getBoundingClientRect();
   noteClick(p, r, r.left + fx * r.width, r.top + fy * r.height);
-  if (editing) { editing.pin.note = text; editing.pin.fresh = false; renderPin(editing.pin); closeEdit(true); }
-}, noteFrame: (text) => { noteFrame(); if (editing) { editing.pin.note = text; editing.pin.fresh = false; renderPin(editing.pin); closeEdit(true); } } };
+  if (editing) { editing.inp.value = text; commitEdit(); }
+}, noteFrame: (text) => { noteFrame(); if (editing) { editing.inp.value = text; commitEdit(); } } };
 })();
 </script>
 </body>
