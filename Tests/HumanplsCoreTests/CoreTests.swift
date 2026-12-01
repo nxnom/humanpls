@@ -238,6 +238,17 @@ final class CoreTests: XCTestCase {
         XCTAssertEqual(st.marks["A"]?.count, 1)
     }
 
+    func testPin3DAnswer() throws {
+        var st = ShowState()
+        let job2 = Job(id: "look", mode: .show, title: "t", sections: [Question(id: "q", items: [
+            Item(key: "A", kind: .model, path: "/tmp/hero.glb")])])
+        st.pins["A"] = [Pin3D(id: "1", action: "Walk", frame: 10, bone: "mixamorig:LeftArm", point: [0.12, 1.05, 0.02], note: " torn here "),
+                        Pin3D(id: "2", action: "Idle", frame: 30, note: "head tilts"),
+                        Pin3D(id: "3", bone: "Hips")]
+        XCTAssertEqual(ShowAnswer.make(job: job2, state: st),
+                       "[look]\nhero.glb: Walk f10 at mixamorig:LeftArm (0.120, 1.050, 0.020) \"torn here\"; Idle f30 \"head tilts\"; rest pose at Hips")
+    }
+
     func testShowAnswer() throws {
         let job = try showJob()
         var st = ShowState()

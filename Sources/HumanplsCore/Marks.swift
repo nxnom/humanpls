@@ -17,9 +17,32 @@ public struct Mark: Codable, Identifiable, Hashable, Sendable {
     }
 }
 
+/// A note on a 3D model: at a point on the model (near a bone) or only at a moment, in an Action or the rest pose.
+/// In the answer: `Walk f10 at LeftArm (0.12, 1.05, 0.02) "torn here"` or `Idle f30 "head tilts"`.
+public struct Pin3D: Codable, Identifiable, Hashable, Sendable {
+    public var id: String
+    public var action: String?        // nil = rest pose
+    public var frame: Int?
+    public var bone: String?
+    public var point: [Double]?       // model units, x y z
+    public var note: String
+    public init(id: String, action: String? = nil, frame: Int? = nil, bone: String? = nil, point: [Double]? = nil, note: String = "") {
+        self.id = id; self.action = action; self.frame = frame; self.bone = bone; self.point = point; self.note = note
+    }
+
+    public var text: String {
+        var s = action.map { "\($0) f\(frame ?? 0)" } ?? "rest pose"
+        if let b = bone { s += " at \(b)" }
+        if let p = point, p.count == 3 { s += String(format: " (%.3f, %.3f, %.3f)", p[0], p[1], p[2]) }
+        let n = note.trimmingCharacters(in: .whitespacesAndNewlines)
+        return n.isEmpty ? s : "\(s) \"\(n)\""
+    }
+}
+
 /// What the person added while looking at files in `show`: marks, annotated copies, and a message.
 public struct ShowState: Codable, Sendable {
     public var marks: [String: [Mark]] = [:]          // item key -> marks, in time order
+    public var pins: [String: [Pin3D]] = [:]          // item key -> notes on a 3D model, in the order made
     public var annotated: [String: String] = [:]      // item key -> path of the annotated PNG
     public var message: String = ""
     public var files: [String] = []                   // files the person attached to the message
@@ -53,6 +76,7 @@ public enum ShowAnswer {
                 let n = m.note.trimmingCharacters(in: .whitespacesAndNewlines)
                 parts.append(n.isEmpty ? "@\(m.timeText)" : "@\(m.timeText) \"\(n)\"")
             }
+            parts += (state.pins[it.key] ?? []).map(\.text)
             if !parts.isEmpty { lines.append("\(it.fileName ?? it.key): " + parts.joined(separator: "; ")) }
             if let a = state.annotated[it.key] { lines.append("\(it.fileName ?? it.key): annotated \(AnswerText.quoted(a))") }
         }

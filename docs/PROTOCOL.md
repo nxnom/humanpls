@@ -98,6 +98,7 @@ A picked cell of a sheet names its row and column, and the cut-out file follows 
 ```
 [look]
 clip.mp4: @0:02.4 "hand glitch"; @0:03.1
+hero.glb: Walk f10 at mixamorig:LeftArm (0.120, 1.050, 0.020) "torn here"; Idle f30 "head tilts"; rest pose at Hips
 face.png: annotated /path/face-annotated-251115-021000.png
 a message from the person
 ```

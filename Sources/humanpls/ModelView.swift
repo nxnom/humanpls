@@ -15,11 +15,13 @@ struct ModelPanel: Encodable, Equatable {
     var size: Int?                    // the file the person gave
     var convertedSize: Int?           // the GLB Blender made from it
     var error: String?
+    var pins: [Pin3D]?                // notes made before (the page shows them again after a reload)
 }
 
 struct ModelPageConfig: Encodable, Equatable {
     var panels: [ModelPanel]
     var action: String?
+    var notes = false                 // Note / Note frame buttons: only where the notes go into an answer (show)
 }
 
 /// The 3D page and its files come from this URL scheme: the page, three.js, config.json, and /f/<absolute path>
@@ -96,6 +98,7 @@ struct ModelWeb: NSViewRepresentable {
     let config: ModelPageConfig
     let roots: [String]
     var onReady: ((WKWebView) -> Void)? = nil
+    var onPins: (([String: [Pin3D]]) -> Void)? = nil
 
     func makeCoordinator() -> Coordinator { Coordinator() }
 
@@ -110,12 +113,14 @@ struct ModelWeb: NSViewRepresentable {
         w.isInspectable = true
         w.navigationDelegate = context.coordinator
         context.coordinator.onReady = onReady
+        context.coordinator.onPins = onPins
         load(w, context.coordinator)
         return w
     }
 
     func updateNSView(_ w: WKWebView, context: Context) {
         context.coordinator.onReady = onReady
+        context.coordinator.onPins = onPins
         if context.coordinator.loaded != config { load(w, context.coordinator) }
     }
 
@@ -135,6 +140,7 @@ struct ModelWeb: NSViewRepresentable {
         let scheme = ModelScheme()
         var loaded: ModelPageConfig?
         var onReady: ((WKWebView) -> Void)?
+        var onPins: (([String: [Pin3D]]) -> Void)?
 
         func userContentController(_ u: WKUserContentController, didReceive m: WKScriptMessage) {
             guard let d = m.body as? [String: Any] else { return }
@@ -142,6 +148,9 @@ struct ModelWeb: NSViewRepresentable {
                 FileHandle.standardError.write(Data("humanpls 3d: \(d["message"] ?? "")\n".utf8))
             }
             if d["type"] as? String == "ready", let w = m.webView { onReady?(w) }
+            if d["type"] as? String == "pins", let raw = d["pins"],
+               let data = try? JSONSerialization.data(withJSONObject: raw),
+               let pins = try? JSONDecoder().decode([String: [Pin3D]].self, from: data) { onPins?(pins) }
         }
 
         func webView(_ w: WKWebView, decidePolicyFor action: WKNavigationAction, decisionHandler: @escaping @MainActor (WKNavigationActionPolicy) -> Void) {
@@ -163,7 +172,7 @@ final class ModelLoad: ObservableObject {
     @Published var config: ModelPageConfig?
     @Published var roots: [String] = []
 
-    func prepare(_ items: [Item]) async {
+    func prepare(_ items: [Item], pins: [String: [Pin3D]] = [:], notes: Bool = false) async {
         config = nil
         steps = items.filter { $0.kind == .model && ModelConverter.needsBlender($0.path ?? "") }
             .map { Step(id: $0.key, name: $0.fileName ?? $0.key, state: "waiting") }
@@ -174,6 +183,7 @@ final class ModelLoad: ObservableObject {
             let size = (try? FileManager.default.attributesOfItem(atPath: path))?[.size] as? Int
             roots.insert((path as NSString).deletingLastPathComponent)
             var panel = ModelPanel(key: it.key, kind: "model", label: it.answerName ?? it.fileName ?? it.key, url: ModelScheme.fileURL(path), size: size)
+            panel.pins = pins[it.key]
             switch it.kind {
             case .image: panel.kind = "image"
             case .video: panel.kind = "video"
@@ -198,7 +208,7 @@ final class ModelLoad: ObservableObject {
         }
         if Task.isCancelled { return }
         self.roots = Array(roots)
-        config = ModelPageConfig(panels: panels)
+        config = ModelPageConfig(panels: panels, notes: notes)
     }
 
     private func set(_ key: String, _ state: String, failed: Bool = false) {
@@ -209,13 +219,19 @@ final class ModelLoad: ObservableObject {
 /// One 3D model, or several models (and images, videos) in a grid with one shared control bar.
 struct ModelStage: View {
     let items: [Item]
+    /// show: notes the person pins on the models go here (and into the answer). nil: no Note buttons (pick).
+    var pins: Binding<[String: [Pin3D]]>? = nil
     @StateObject private var load = ModelLoad()
     @ObservedObject private var watch = FileWatch.shared
 
     var body: some View {
         ZStack {
             if let config = load.config {
-                ModelWeb(config: config, roots: load.roots)
+                ModelWeb(config: config, roots: load.roots, onPins: pins.map { b in { new in
+                    var all = b.wrappedValue
+                    for it in items { all[it.key] = new[it.key] }   // only the items of this page
+                    b.wrappedValue = all.filter { !$0.value.isEmpty }
+                } })
             } else {
                 VStack(spacing: 10) {
                     ProgressView()
@@ -236,7 +252,7 @@ struct ModelStage: View {
         .background(Color(nsColor: .windowBackgroundColor))
         // a file written again (same path) is loaded again
         .task(id: items.map { "\($0.key)\($0.path ?? "")\(watch.version($0.path))" }.joined(separator: "|")) {
-            await load.prepare(items)
+            await load.prepare(items, pins: pins?.wrappedValue ?? [:], notes: pins != nil)
         }
     }
 }

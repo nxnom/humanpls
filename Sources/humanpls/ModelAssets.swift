@@ -4296,6 +4296,12 @@ select { padding: 1px 4px; max-width: 150px; }
 #side .num { font-family: ui-monospace, Menlo, monospace; }
 #side .small { color: var(--muted); font-size: 11px; }
 .hint { color: var(--muted); font-size: 11px; }
+.pin { position: absolute; transform: translate(8px, -50%); padding: 1px 6px; border-radius: 5px; background: rgba(0,190,255,.92); color: #000; font: 11px -apple-system, sans-serif; white-space: nowrap; max-width: 260px; overflow: hidden; text-overflow: ellipsis; z-index: 3; cursor: pointer; }
+.pin.frame { position: static; transform: none; display: inline-block; margin: 2px 0; }
+.pins-frame { position: absolute; left: 6px; bottom: 26px; display: flex; flex-direction: column; align-items: flex-start; z-index: 3; max-width: calc(100% - 12px); }
+.pin-edit { position: absolute; z-index: 6; display: flex; gap: 4px; padding: 4px; border-radius: 7px; background: rgba(30,30,32,.95); border: 1px solid var(--line); box-shadow: 0 4px 16px rgba(0,0,0,.4); }
+.pin-edit input { font: inherit; width: 230px; color: #fff; background: #000; border: 1px solid var(--line); border-radius: 5px; padding: 3px 6px; }
+.pin-edit .ctx { color: #9a9a9a; font: 10px ui-monospace, Menlo, monospace; align-self: center; white-space: nowrap; }
 </style>
 </head>
 <body>
@@ -4314,6 +4320,9 @@ select { padding: 1px 4px; max-width: 150px; }
     <div class="sep"></div>
     <button id="measure" title="Click two points on a model to see the distance (M)">Measure</button>
     <button id="clear" title="Remove the measurements">Clear</button>
+    <span id="notebtns"><div class="sep" style="display:inline-block;vertical-align:middle"></div>
+    <button id="note" title="Click a spot on a model to pin a note there (it follows the body). The note goes into the answer with the Action, frame and bone (N)">Note</button>
+    <button id="notef" title="A note at this Action and frame, for the model under the mouse (F)">Note frame</button></span>
     <div class="sep"></div>
     <button id="info" title="File size, counts, Actions, textures, bone lengths (I)">Info</button>
   </div>
@@ -4349,8 +4358,10 @@ const S = {                               // the shared state: one for all panel
   action: null, playing: true, time: 0, speed: 1,
   wire: false, skel: false, xray: false, heat: '', light: 'normal',
   dark: !window.matchMedia('(prefers-color-scheme: light)').matches,
-  spin: false, measure: false, picked: new Set(),
+  spin: false, measure: false, picked: new Set(), note: false,
 };
+const pins = [];                         // notes: {id, key, action, frame, bone, point, note, p, boneObj, offset, el}
+let pinSeq = 0, lastPanel = null;
 if (cfg.background === 'light') S.dark = false;
 
 // ---------- renderer, camera, controls ----------
@@ -4674,6 +4685,7 @@ function nearestJoint(p, r, x, y) {
 }
 grid.addEventListener('pointermove', (e) => {
   const [p, r] = cellAt(e.clientX, e.clientY);
+  if (p && p.kind === 'model') lastPanel = p;
   const b = nearestJoint(p, r, e.clientX, e.clientY);
   if (b) { tip.textContent = b.name; tip.style.left = e.clientX + 12 + 'px'; tip.style.top = e.clientY + 10 + 'px'; tip.style.display = 'block'; }
   else tip.style.display = 'none';
@@ -4685,6 +4697,7 @@ grid.addEventListener('pointerup', (e) => {
   if (!down || Math.hypot(e.clientX - down[0], e.clientY - down[1]) > 4) return;    // a drag orbits, a click picks
   const [p, r] = cellAt(e.clientX, e.clientY);
   if (!p) return;
+  if (S.note && p.ready && p.kind === 'model') { noteClick(p, r, e.clientX, e.clientY); return; }
   const b = nearestJoint(p, r, e.clientX, e.clientY);
   if (b) { togglePick(b.name); return; }
   if (S.measure && p.ready) measureClick(p, r, e.clientX, e.clientY);
@@ -4739,6 +4752,135 @@ function clearMeasure() {
     p.measurements = []; p.pending = null;
   }
   renderInfo();
+}
+
+// ---------- notes (pins) ----------
+function frameNow() { return S.action ? Math.round(S.time * fps()) : null; }
+function hitBone(p, hit) {                 // the bone that moves this spot most (skin weights), else the nearest joint
+  const m = hit.object, g = m.geometry;
+  if (m.isSkinnedMesh && g.attributes.skinIndex && hit.face) {
+    let best = null, bw = 0;
+    for (const v of [hit.face.a, hit.face.b, hit.face.c]) for (let k = 0; k < 4; k++) {
+      const w = g.attributes.skinWeight.getComponent(v, k);
+      if (w > bw) { bw = w; best = m.skeleton.bones[g.attributes.skinIndex.getComponent(v, k)]; }
+    }
+    if (best) return best;
+  }
+  let best = null, bd = Infinity; const v = new T.Vector3();
+  for (const b of p.bones || []) { const d = b.getWorldPosition(v).distanceTo(hit.point); if (d < bd) { bd = d; best = b; } }
+  return best;
+}
+function noteClick(p, r, x, y) {
+  useCam(r);
+  ray.setFromCamera(new T.Vector2((x - r.left) / r.width * 2 - 1, -((y - r.top) / r.height) * 2 + 1), camera);
+  for (const m of p.meshes) { m.geometry.boundingSphere = null; if (m.isSkinnedMesh) m.computeBoundingSphere(); }
+  const hit = ray.intersectObjects(p.meshes, false)[0];
+  if (!hit) return;
+  const bone = hitBone(p, hit);
+  const local = p.wrap.worldToLocal(hit.point.clone());
+  const pin = { id: String(++pinSeq), key: p.key, action: S.action, frame: frameNow(), bone: bone ? bone.name : null,
+    point: [local.x, local.y, local.z].map((v) => +v.toFixed(3)), note: '', p, boneObj: bone,
+    offset: bone ? bone.worldToLocal(hit.point.clone()) : local.clone(), fresh: true };
+  const g = new T.BufferGeometry().setFromPoints([new T.Vector3()]);
+  pin.dot = new T.Points(g, new T.PointsMaterial({ color: 0x00beff, size: 11, sizeAttenuation: false, depthTest: false, transparent: true }));
+  pin.dot.renderOrder = 1002; p.marks.add(pin.dot);
+  addPin(pin, x - r.left, y - r.top);
+}
+function noteFrame() {
+  const p = lastPanel || panels.find((q) => q.kind === 'model' && q.ready);
+  if (!p) return;
+  addPin({ id: String(++pinSeq), key: p.key, action: S.action, frame: frameNow(), bone: null, point: null, note: '', p, fresh: true }, 12, 40);
+}
+function pinCtx(pin) { return (pin.action ? `${pin.action} f${pin.frame}` : 'rest pose') + (pin.bone ? ' · ' + pin.bone.replace(/^mixamorig:?/, '') : ''); }
+function addPin(pin, x, y) {
+  pins.push(pin);
+  const el = document.createElement('div'); el.className = 'pin' + (pin.point ? '' : ' frame');
+  el.onpointerdown = (e) => e.stopPropagation();
+  el.onclick = (e) => { e.stopPropagation(); goToPin(pin); editPin(pin, null, null); };
+  pin.el = el;
+  if (pin.point) pin.p.cell.appendChild(el);
+  else { let box = pin.p.cell.querySelector('.pins-frame'); if (!box) { box = document.createElement('div'); box.className = 'pins-frame'; pin.p.cell.appendChild(box); } box.appendChild(el); }
+  renderPin(pin); editPin(pin, x, y);
+}
+function renderPin(pin) { pin.el.textContent = `${pins.indexOf(pin) + 1} · ${pin.note || pinCtx(pin)}`; pin.el.title = pinCtx(pin) + (pin.note ? ' — ' + pin.note : ''); }
+function goToPin(pin) {
+  if (pin.action !== S.action) setAction(pin.action);
+  if (pin.action && pin.frame != null) { S.time = pin.frame / fps(); S.playing = false; refreshButtons(); pose(); }
+}
+let editing = null;
+function editPin(pin, x, y) {
+  closeEdit(false);
+  S.playing = false; refreshButtons();
+  const box = document.createElement('div'); box.className = 'pin-edit';
+  box.onpointerdown = (e) => e.stopPropagation();
+  const r = pin.p.cell.getBoundingClientRect();
+  const ex = x ?? (parseFloat(pin.el.style.left) || 12), ey = y ?? (parseFloat(pin.el.style.top) || r.height - 60);
+  box.style.left = Math.max(4, Math.min(r.width - 330, ex + 10)) + 'px'; box.style.top = Math.max(4, Math.min(r.height - 40, ey + 10)) + 'px';
+  const ctx = document.createElement('span'); ctx.className = 'ctx'; ctx.textContent = `${pins.indexOf(pin) + 1} · ${pinCtx(pin)}`;
+  const inp = document.createElement('input'); inp.placeholder = 'note (Enter to keep, Esc to close)'; inp.value = pin.note;
+  const del = document.createElement('button'); del.textContent = 'Delete'; del.onclick = () => { removePin(pin); closeEdit(false); };
+  inp.onkeydown = (e) => {
+    e.stopPropagation();
+    if (e.key === 'Enter') { pin.note = inp.value.trim(); pin.fresh = false; renderPin(pin); closeEdit(true); }
+    if (e.key === 'Escape') { if (pin.fresh) removePin(pin); closeEdit(false); }
+  };
+  box.append(ctx, inp, del); pin.p.cell.appendChild(box);
+  editing = { box, pin }; inp.focus();
+}
+function closeEdit(save) {
+  if (!editing) return;
+  editing.box.remove();
+  if (save || !editing.pin.fresh) sendPins();
+  editing = null;
+}
+function removePin(pin) {
+  const i = pins.indexOf(pin); if (i < 0) return;
+  pins.splice(i, 1); pin.el.remove();
+  if (pin.dot) { pin.p.marks.remove(pin.dot); pin.dot.geometry.dispose(); }
+  pins.forEach(renderPin); sendPins();
+}
+function sendPins() {
+  const out = {};
+  for (const q of pins) (out[q.key] ||= []).push({ id: q.id, action: q.action || undefined, frame: q.action ? q.frame : undefined,
+    bone: q.bone || undefined, point: q.point || undefined, note: q.note });
+  post({ type: 'pins', pins: out });
+}
+function restorePins() {                   // notes made before a reload (the file was written again)
+  for (const p of panels) for (const q of p.pins || []) {
+    let boneObj = null, offset = null;
+    if (q.point) {
+      const local = new T.Vector3(...q.point);
+      boneObj = q.bone && p.bones ? p.bones.find((b) => b.name === q.bone) : null;
+      restPose(p); p.wrap.updateMatrixWorld(true);
+      const world = p.wrap.localToWorld(local.clone());
+      offset = boneObj ? boneObj.worldToLocal(world) : local;
+    }
+    const pin = { ...q, action: q.action || null, frame: q.frame ?? null, bone: q.bone || null, point: q.point || null, p, boneObj, offset };
+    if (q.point) {
+      pin.dot = new T.Points(new T.BufferGeometry().setFromPoints([new T.Vector3()]),
+        new T.PointsMaterial({ color: 0x00beff, size: 11, sizeAttenuation: false, depthTest: false, transparent: true }));
+      pin.dot.renderOrder = 1002; p.marks.add(pin.dot);
+    }
+    pinSeq = Math.max(pinSeq, +q.id || 0);
+    pins.push(pin);
+    const el = document.createElement('div'); el.className = 'pin' + (q.point ? '' : ' frame'); pin.el = el;
+    el.onpointerdown = (e) => e.stopPropagation(); el.onclick = (e) => { e.stopPropagation(); goToPin(pin); editPin(pin, null, null); };
+    if (q.point) p.cell.appendChild(el);
+    else { let box = p.cell.querySelector('.pins-frame'); if (!box) { box = document.createElement('div'); box.className = 'pins-frame'; p.cell.appendChild(box); } box.appendChild(el); }
+  }
+  pins.forEach(renderPin);
+}
+const pv = new T.Vector3();
+function placePins(p, r) {                 // a pin follows its bone; its label sits next to the dot
+  for (const q of pins) {
+    if (q.p !== p || !q.point) continue;
+    if (q.boneObj) q.boneObj.localToWorld(pv.copy(q.offset)); else p.wrap.localToWorld(pv.copy(q.offset));
+    const lp = p.wrap.worldToLocal(pv.clone());
+    const pos = q.dot.geometry.attributes.position; pos.setXYZ(0, lp.x, lp.y, lp.z); pos.needsUpdate = true;
+    pv.project(camera);
+    q.el.style.left = (pv.x + 1) / 2 * r.width + 'px'; q.el.style.top = (1 - pv.y) / 2 * r.height + 'px';
+    q.el.style.display = pv.z < 1 ? '' : 'none';
+  }
 }
 
 // ---------- info panel ----------
@@ -4806,7 +4948,8 @@ function refreshButtons() {
   $('#play').textContent = S.playing ? 'Pause' : 'Play';
   $('#bg').textContent = S.dark ? 'Light bg' : 'Dark bg';
   document.body.classList.toggle('light', !S.dark);
-  grid.style.cursor = S.measure ? 'crosshair' : '';
+  $('#note').classList.toggle('on', S.note);
+  grid.style.cursor = S.measure || S.note ? 'crosshair' : '';
 }
 document.querySelectorAll('[data-cam]').forEach((b) => b.onclick = () => preset(b.dataset.cam));
 document.querySelectorAll('[data-light]').forEach((b) => b.onclick = () => { S.light = b.dataset.light; applyLookAll(); refreshButtons(); });
@@ -4817,8 +4960,11 @@ $('#skel').onclick = () => { S.skel = !S.skel; applyLookAll(); refreshButtons();
 $('#xray').onclick = () => { S.xray = !S.xray; applyLookAll(); refreshButtons(); };
 $('#weights').onchange = (e) => { S.heat = e.target.value; applyLookAll(); colorJoints(); };
 $('#bg').onclick = () => { S.dark = !S.dark; refreshButtons(); };
-$('#measure').onclick = () => { S.measure = !S.measure; refreshButtons(); };
+$('#measure').onclick = () => { S.measure = !S.measure; if (S.measure) S.note = false; refreshButtons(); };
 $('#clear').onclick = clearMeasure;
+$('#note').onclick = () => { S.note = !S.note; if (S.note) S.measure = false; refreshButtons(); };
+$('#notef').onclick = noteFrame;
+if (!cfg.notes) $('#notebtns').style.display = 'none';
 $('#info').onclick = () => toggleInfo();
 $('#play').onclick = () => { S.playing = !S.playing; refreshButtons(); pose(); };
 const step = (d) => { S.playing = false; const D = duration(); S.time = D ? ((S.time + d / fps()) % D + D) % D : 0; refreshButtons(); pose(); };
@@ -4826,10 +4972,11 @@ $('#prev').onclick = () => step(-1); $('#next').onclick = () => step(1);
 const scrub = $('#scrub');
 scrub.oninput = () => { S.time = +scrub.value; S.playing = false; refreshButtons(); pose(); };
 window.addEventListener('keydown', (e) => {
-  if (e.metaKey || e.ctrlKey || e.altKey || /INPUT|SELECT/.test(e.target.tagName) && e.key !== ' ') return;
+  if (e.metaKey || e.ctrlKey || e.altKey || /INPUT|SELECT/.test(e.target.tagName)) return;
   const k = e.key.toLowerCase();
   const act = { ' ': () => $('#play').click(), ',': () => step(-1), '.': () => step(1), 'w': () => $('#wire').click(), 's': () => $('#skel').click(),
     'x': () => $('#xray').click(), 'm': () => $('#measure').click(), 'i': () => $('#info').click(),
+    'n': () => cfg.notes && $('#note').click(), 'f': () => cfg.notes && noteFrame(),
     '1': () => preset('front'), '2': () => preset('side'), '3': () => preset('back'), '4': () => preset('upper'), '5': () => preset('face') }[k];
   if (act) { act(); e.preventDefault(); }
 });
@@ -4871,6 +5018,7 @@ function frame() {
       pos.needsUpdate = true;
     }
     renderer.setClearColor(bg, 1);
+    placePins(p, r);
     renderer.render(p.scene, camera);
     for (const m of p.measurements) {                       // the distance label sits at the middle of the line
       cr.copy(m.a).add(m.b).multiplyScalar(0.5); p.wrap.localToWorld(cr).project(camera);
@@ -4887,7 +5035,7 @@ await Promise.all(panels.filter((p) => p.kind === 'model').map((p) => {
   if (p.error) { status(p, p.error, true); return null; }
   return loadModel(p);
 }));
-fillBones(); colorJoints();
+fillBones(); colorJoints(); restorePins();
 const names = actionNames();
 setAction(names.length ? (cfg.action && names.find((x) => same(x, cfg.action))) || names[0] : null);
 window.HP_READY = true;
@@ -4898,11 +5046,16 @@ window.HP_DEBUG = () => JSON.stringify({
   panels: panels.map((p) => ({ key: p.key, kind: p.kind, ready: !!p.ready, status: p.statusEl.textContent, stats: p.stats,
     actions: p.clips ? p.clips.map((c) => [c.name, c.frames]) : [], measurements: (p.measurements || []).map((m) => +m.d.toFixed(4)) })),
   action: S.action, time: S.time, duration: duration(),
+  pins: pins.map((q) => ({ key: q.key, action: q.action, frame: q.frame, bone: q.bone, point: q.point, note: q.note })),
 });
 window.HP_TEST = { setAction, preset, togglePick, S, applyLookAll, refreshButtons, measureAt: (i, fx1, fy1, fx2, fy2) => {
   const p = panels[i], r = p.cell.getBoundingClientRect();
   measureClick(p, r, r.left + fx1 * r.width, r.top + fy1 * r.height); measureClick(p, r, r.left + fx2 * r.width, r.top + fy2 * r.height);
-}, toggleInfo };
+}, toggleInfo, pins, noteAt: (i, fx, fy, text) => {
+  const p = panels[i], r = p.cell.getBoundingClientRect();
+  noteClick(p, r, r.left + fx * r.width, r.top + fy * r.height);
+  if (editing) { editing.pin.note = text; editing.pin.fresh = false; renderPin(editing.pin); closeEdit(true); }
+}, noteFrame: (text) => { noteFrame(); if (editing) { editing.pin.note = text; editing.pin.fresh = false; renderPin(editing.pin); closeEdit(true); } } };
 })();
 </script>
 </body>
