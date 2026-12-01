@@ -110,7 +110,7 @@ final class Controller {
         }
     }
 
-    func open(job: Job, picks: Picks? = nil, env: ClientEnv, wait: Bool, reply: @escaping (Response) -> Void) {
+    func open(job: Job, picks: Picks? = nil, show: ShowState? = nil, env: ClientEnv, wait: Bool, reply: @escaping (Response) -> Void) {
         open[job.id]?.finish(.cancel, "", nil)           // same id again: replace the old popup
         if let b = env.blender, !b.isEmpty { UserDefaults.standard.set(b, forKey: ModelConverter.blenderKey) }   // $BLENDER of the caller
         history.save(HistoryEntry(job: job, picks: picks))
@@ -120,8 +120,9 @@ final class Controller {
         reply(Response(type: "accepted", message: job.id))
 
         let popup: PopupWindow
+        var showModel: ShowModel?
         let finishNow: (FinishAction, String, Picks?) -> Void = { [weak self] action, text, p in
-            self?.finished(job: job, action: action, text: text, picks: p, env: env, wait: wait, reply: reply)
+            self?.finished(job: job, action: action, text: text, picks: p, show: showModel?.state, env: env, wait: wait, reply: reply)
         }
         switch job.mode {
         case .pick:
@@ -133,7 +134,8 @@ final class Controller {
             popup.autoFinish = { model.finish($0, force: true) }
             popup.stopWaiting = { model.waiting = false }
         case .show:
-            let model = ShowModel(job: job, waiting: wait)
+            let model = ShowModel(job: job, waiting: wait, state: show)
+            showModel = model
             popup = PopupWindow(job: job, title: "humanpls · \(job.heading)", autosave: "humanpls.show",
                                 size: NSSize(width: 1100, height: 760),
                                 content: ShowRoot(model: model).onExitCommand { model.finish(.cancel) }, onDone: finishNow)
@@ -162,7 +164,7 @@ final class Controller {
     }
     var gone: Set<String> = []
 
-    func finished(job: Job, action: FinishAction, text: String, picks: Picks?, env: ClientEnv, wait waited: Bool, reply: @escaping (Response) -> Void) {
+    func finished(job: Job, action: FinishAction, text: String, picks: Picks?, show: ShowState? = nil, env: ClientEnv, wait waited: Bool, reply: @escaping (Response) -> Void) {
         FileWatch.shared.remove(Controller.files(job))
         let wait = waited && !gone.contains(job.id)
         gone.remove(job.id)
@@ -174,7 +176,9 @@ final class Controller {
         case .copy: status = "copied"
         case .send: status = "sent"
         }
-        history.save(HistoryEntry(job: job, picks: picks, answer: action == .cancel ? nil : text, status: status))
+        var kept = show
+        kept?.landmarksSaved = nil; kept?.files = []                 // what the person made; not the last save message
+        history.save(HistoryEntry(job: job, picks: picks, answer: action == .cancel ? nil : text, status: status, show: kept))
         switch action {
         case .cancel:
             if wait { reply(Response(type: "answer", status: "cancelled")) }
@@ -195,7 +199,7 @@ final class Controller {
             NSApp.activate()
             return Response(type: "accepted", message: "already open \(job.id)")
         }
-        open(job: job, picks: e.picks, env: env, wait: false) { _ in }
+        open(job: job, picks: e.picks, show: e.show, env: env, wait: false) { _ in }
         return Response(type: "accepted", message: "reopened \(job.id)")
     }
 

@@ -5,9 +5,10 @@ public struct HistoryEntry: Codable, Sendable {
     public var picks: Picks?
     public var answer: String?
     public var status: String?       // sent, copied, cancelled, or nil while open
+    public var show: ShowState?      // show: notes, marks, message, so a reopened popup has them again
 
-    public init(job: Job, picks: Picks? = nil, answer: String? = nil, status: String? = nil) {
-        self.job = job; self.picks = picks; self.answer = answer; self.status = status
+    public init(job: Job, picks: Picks? = nil, answer: String? = nil, status: String? = nil, show: ShowState? = nil) {
+        self.job = job; self.picks = picks; self.answer = answer; self.status = status; self.show = show
     }
 }
 

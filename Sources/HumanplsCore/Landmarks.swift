@@ -8,26 +8,18 @@ import CryptoKit
 ///   "rest_center": [x, y, z], "rest_size": [w, h, d], "vertices": {"mesh": [12, 13]}, "noted_at": "Idle f30",
 ///   "updated": "2026-12-01T10:00:00Z"}}}
 public enum Landmarks {
-    /// Parts that come in pairs: "eye" alone becomes left_eye or right_eye from the side of the body it is on.
-    public static let paired: Set<String> = ["eye", "eyebrow", "ear", "cheek", "hand", "foot", "arm", "leg", "knee",
-                                             "elbow", "shoulder", "wrist", "ankle"]
-
-    /// The landmark name of an area note: any text, as a key ("Belt buckle" -> belt_buckle). A paired part without a
-    /// side gets it from where the area is: "eye" at x > 0 -> left_eye (the character's left is +x). Empty -> nil.
-    /// x: the rest-pose x of the area.
-    public static func name(for note: String, x: Double? = nil) -> String? {
+    /// The landmark name of an area note: its text as a key ("Belt buckle" -> belt_buckle, "left eye" -> left_eye).
+    /// Nothing is guessed: write "left eye" when the side matters. Empty -> nil.
+    public static func name(for note: String) -> String? {
         var t = note.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
         if t.hasPrefix("#") { t.removeFirst() }
-        var n = t.split(whereSeparator: { !$0.isLetter && !$0.isNumber }).joined(separator: "_")
-        guard !n.isEmpty else { return nil }
-        if n.hasSuffix("s"), paired.contains(String(n.dropLast())) { n = String(n.dropLast()) }      // "eyes" on one area
-        if paired.contains(n), let x { n = (x >= 0 ? "left_" : "right_") + n }
-        return n
+        let n = t.split(whereSeparator: { !$0.isLetter && !$0.isNumber }).joined(separator: "_")
+        return n.isEmpty ? nil : n
     }
 
     /// The landmark names these notes are saved under.
     public static func names(_ pins: [Pin3D]) -> Set<String> {
-        Set(pins.compactMap { p in p.size == nil ? nil : name(for: p.note, x: (p.rest ?? p.point)?.first) })
+        Set(pins.compactMap { p in p.size == nil ? nil : name(for: p.note) })
     }
 
     public static func sha256(_ path: String) -> String? {
@@ -44,7 +36,7 @@ public enum Landmarks {
     /// removing: names to take out of the file (landmark notes that were deleted or renamed in this window).
     public static func save(to file: String, model: String, pins: [Pin3D], removing: Set<String> = [], now: Date = Date()) throws -> [String] {
         let areas = pins.compactMap { p -> (String, Pin3D)? in
-            guard p.size != nil, let n = name(for: p.note, x: (p.rest ?? p.point)?.first) else { return nil }
+            guard p.size != nil, let n = name(for: p.note) else { return nil }
             return (n, p)
         }
         guard !areas.isEmpty || !removing.isEmpty else { return [] }

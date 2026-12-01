@@ -17,8 +17,12 @@ final class ShowModel: ObservableObject {
     let store = AnnotationStore()
     var onFinish: (FinishAction, String) -> Void = { _, _ in }
 
-    init(job: Job, waiting: Bool) {
+    init(job: Job, waiting: Bool, state: ShowState? = nil) {
         self.job = job; self.waiting = waiting
+        if let state {                                   // reopened from the history: the notes and marks are back
+            self.state = state
+            if let m = job.sections.first?.items.first(where: { $0.kind == .model }) { savedHere = Landmarks.names(state.pins[m.key] ?? []) }
+        }
         let all = job.sections.first?.items ?? []
         if job.compare == true, all.contains(where: { $0.kind == .model }) {
             selected = Set(JobBuilder.compareGroup(all).map { $0.key })

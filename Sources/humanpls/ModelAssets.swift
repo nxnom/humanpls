@@ -4327,7 +4327,7 @@ select { padding: 1px 4px; max-width: 150px; }
     <span id="notebtns"><div class="sep" style="display:inline-block;vertical-align:middle"></div>
     <button id="note" title="Click a spot on a model, or drag a box over an area (a mouth, a sleeve), to pin a note there. It follows the body. The note goes into the answer with the Action, frame, bone and the spot or area in this frame and in the rest pose (N)">Note</button>
     <button id="notef" title="A note at this Action and frame, for the model under the mouse (F)">Note frame</button>
-    <span id="lmhint" style="display:none" title="Note mode: drag a box over a part and name it (mouth, nose, belt buckle, anything). eye, ear, hand... get left/right from the side. Every named area is saved as a landmark at once (green label); deleting it takes it out again.">⚑ Landmarks: drag a box over a part and name it · saved right away</span></span>
+    <span id="lmhint" style="display:none" title="Note mode: drag a box over a part and name it (left eye, mouth, belt buckle, anything). Every named area is saved as a landmark at once (green label); deleting it takes it out again.">⚑ Landmarks: drag a box over a part and name it · saved right away</span></span>
     <div class="sep"></div>
     <button id="info" title="File size, counts, Actions, textures, bone lengths (I)">Info</button>
   </div>
@@ -4914,15 +4914,11 @@ function addPin(pin, x, y) {
   renderPin(pin); editPin(pin, x, y);
 }
 // the same rule as the app (Landmarks.name): which name an area note is saved under, or null
-const LM_PAIRED = new Set(['eye','eyebrow','ear','cheek','hand','foot','arm','leg','knee','elbow','shoulder','wrist','ankle']);
-function lmName(pin) {
+function lmName(pin) {                     // the same rule as the app (Landmarks.name): the text as a key, nothing guessed
   if (!cfg.landmarks || !pin.size) return null;
   let t = (pin.note || '').trim().toLowerCase(); if (t.startsWith('#')) t = t.slice(1);
-  let n = t.split(/[^\p{L}\p{N}]+/u).filter(Boolean).join('_'); if (!n) return null;
-  if (n.endsWith('s') && LM_PAIRED.has(n.slice(0, -1))) n = n.slice(0, -1);
-  const x = (pin.rest || pin.point || [0])[0];
-  if (LM_PAIRED.has(n)) n = (x >= 0 ? 'left_' : 'right_') + n;
-  return n;
+  const n = t.split(/[^\p{L}\p{N}]+/u).filter(Boolean).join('_');
+  return n || null;
 }
 function renderPin(pin) {
   const lm = lmName(pin);

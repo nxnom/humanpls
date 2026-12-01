@@ -257,10 +257,8 @@ final class CoreTests: XCTestCase {
         XCTAssertEqual(Landmarks.name(for: "Belt buckle!"), "belt_buckle")
         XCTAssertNil(Landmarks.name(for: "#"))
         XCTAssertNil(Landmarks.name(for: "  "))
-        XCTAssertEqual(Landmarks.name(for: "eye", x: 0.09), "left_eye")      // the character's left is +x
-        XCTAssertEqual(Landmarks.name(for: "Eye", x: -0.1), "right_eye")
-        XCTAssertEqual(Landmarks.name(for: "right hand", x: 0.3), "right_hand")   // a side given wins
-        XCTAssertEqual(Landmarks.name(for: "left knee"), "left_knee")
+        XCTAssertEqual(Landmarks.name(for: "eye"), "eye")                    // nothing is guessed
+        XCTAssertEqual(Landmarks.name(for: "Right Hand"), "right_hand")
     }
 
     func testLandmarksSaveMergeAndModelCheck() throws {
@@ -663,6 +661,21 @@ final class CoreTests: XCTestCase {
         XCTAssertEqual(h.summaries().first?.count, 4)
         h.clear()
         XCTAssertTrue(h.all().isEmpty)
+    }
+
+    func testHistoryKeepsShowNotes() throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("hist-\(UUID().uuidString)").path
+        let store = HistoryStore(dir: dir)
+        var st = ShowState()
+        st.pins["A"] = [Pin3D(id: "1", action: "Idle", frame: 3, bone: "Head", point: [0, 1, 0.2], rest: [0, 1.1, 0.2],
+                              size: [0.1, 0.03, 0.01], verts: ["Body": [5, 7]], note: "mouth")]
+        st.marks["B"] = [Mark(time: 2.4, note: "glitch")]
+        let job = Job(id: "notes-1", mode: .show, title: "t", sections: [Question(id: "q", items: [])])
+        store.save(HistoryEntry(job: job, status: "cancelled", show: st))
+        let back = try XCTUnwrap(store.find("notes-1"))
+        XCTAssertEqual(back.show?.pins["A"]?.first?.note, "mouth")
+        XCTAssertEqual(back.show?.pins["A"]?.first?.verts?["Body"], [5, 7])
+        XCTAssertEqual(back.show?.marks["B"]?.first?.note, "glitch")
     }
 
     func testHistoryPrunesOldEntries() throws {
