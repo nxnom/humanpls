@@ -51,6 +51,7 @@ struct CellTile: View {
         }
         .padding(6)
         .selectable(on, pick)
+        .modifier(CopyMenu(item: item))
         .onHover { if $0 { model.hovered = (section.id, item.key) } }
         .task(id: "\(String(describing: item.crop)) \(watch.version(item.path))") {
             guard let p = item.path else { return }

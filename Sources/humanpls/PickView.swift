@@ -200,6 +200,7 @@ struct OptionCard: View {
         .frame(height: item.kind == .chip ? 132 : nil, alignment: .topLeading)        // text cards are all the same size
         .selectable(on, pick)
         .modifier(DragOut(path: item.crop == nil ? item.path : nil))
+        .modifier(CopyMenu(item: item))
         .onHover { if $0 { model.hovered = (section.id, item.key) } }
     }
 
@@ -303,6 +304,21 @@ struct DragOut: ViewModifier {
     func body(content: Content) -> some View {
         if let path { content.onDrag { NSItemProvider(contentsOf: URL(fileURLWithPath: path)) ?? NSItemProvider() } }
         else { content }
+    }
+}
+
+/// Right-click an option that is a file: copy the file (like Finder), copy its path, or show it in Finder.
+/// A cell of a sheet is cut out first, so the copy is only that cell.
+struct CopyMenu: ViewModifier {
+    let item: Item
+    func body(content: Content) -> some View {
+        if let p = item.path {
+            content.contextMenu {
+                Button(item.crop != nil ? "Copy cell image" : "Copy file") { Sender.copyItem(item) }
+                Button("Copy file path") { Sender.copy(p) }
+                Button("Reveal in Finder") { NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: p)]) }
+            }
+        } else { content }
     }
 }
 

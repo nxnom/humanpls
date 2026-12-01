@@ -113,6 +113,20 @@ enum SelfTest {
             pb.releaseGlobally()
         } catch { check("attach test failed: \(error)", false) }
 
+        // copy file: the clipboard gets the file (like Finder), so Finder can paste a copy and this app can attach it
+        do {
+            let pb = NSPasteboard(name: NSPasteboard.Name("humanpls-selftest-copy-\(getpid())"))
+            Sender.copyFile(sheet, to: pb)
+            check("copy file: the clipboard has the file URL", Attachments.fromPasteboard(pb) == [sheet])
+            check("copy file: a small image also has its bytes", pb.data(forType: .png) == (try? Data(contentsOf: URL(fileURLWithPath: sheet))))
+            check("copy file: a text field gets the path", pb.string(forType: .string) == sheet)
+            let big = tmp + "/big.png"
+            try Data(count: Sender.imageBytesLimit + 1).write(to: URL(fileURLWithPath: big))
+            Sender.copyFile(big, to: pb)
+            check("copy file: a large image is copied by reference only, not loaded", Attachments.fromPasteboard(pb) == [big] && pb.data(forType: .png) == nil)
+            pb.releaseGlobally()
+        } catch { check("copy file test failed: \(error)", false) }
+
         // a file written again at the same path (an agent renders the video again) must not come from the cache
         do {
             let v = tmp + "/clip.mp4"

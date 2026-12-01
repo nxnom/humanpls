@@ -262,7 +262,7 @@ struct ShowRoot: View {
                     HStack(spacing: 10) {
                         Thumb(item: it).frame(width: 52, height: 36).clipShape(RoundedRectangle(cornerRadius: 5))
                         Text(it.fileName ?? it.key).lineLimit(1).font(.callout)
-                    }.tag(it.key).padding(.vertical, 2)
+                    }.tag(it.key).padding(.vertical, 2).modifier(CopyMenu(item: it))
                 }.listStyle(.sidebar).frame(minWidth: 190, idealWidth: 220, maxWidth: 260)
                 VStack(spacing: 0) {
                     if let pair = model.comparePair {
@@ -288,7 +288,11 @@ struct ShowRoot: View {
                 if let it = model.current, it.kind == .image, let p = it.path { InfoButton(path: p) }
                 if let it = model.current, let p = it.path {
                     Button("Reveal in Finder") { NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: p)]) }.fixedSize()
-                    Button("Copy file path") { Sender.copy(p) }.fixedSize()
+                    Menu {
+                        Button("Copy file path") { Sender.copy(p) }
+                    } label: { Label("Copy file", systemImage: "doc.on.clipboard") } primaryAction: { Sender.copyItem(it) }
+                        .menuStyle(.button).fixedSize()
+                        .help("Copy the file, like ⌘C in Finder: paste it in Finder, Slack, Mail and so on (⌘C). The arrow has Copy file path.")
                 }
                 NoteField(placeholder: "Message for the agent (optional)", text: $model.state.message, minLines: 1, maxLines: 4, files: $model.state.files).frame(minWidth: 160, maxWidth: 360)
                 Button { model.finish(.copy) } label: {
@@ -299,6 +303,7 @@ struct ShowRoot: View {
             }.padding(10)
         }
         .focusable().focusEffectDisabled()
+        .onCopyCommand { model.current.map(copyProviders) ?? [] }
         .onKeyPress(phases: .down) { k in
             if isTypingInTextField() { return .ignored }
             if k.characters.lowercased() == "m", let it = model.current, it.kind == .audio { model.addMark(it); return .handled }
@@ -306,6 +311,13 @@ struct ShowRoot: View {
             if k.characters == " ", let it = model.current, it.kind != .video, it.kind != .audio { model.quickLook(); return .handled }
             return .ignored
         }
+    }
+
+    /// Command-C (when no text field has the focus) copies the file of the option on screen.
+    func copyProviders(_ it: Item) -> [NSItemProvider] {
+        let path = it.crop != nil ? (it.path.flatMap { CellExporter.export(path: $0, crop: it.crop!, row: it.cellRow, col: it.cellCol) }) : it.path
+        guard let path, let p = NSItemProvider(contentsOf: URL(fileURLWithPath: path)) else { return [] }
+        return [p]
     }
 
     func hint(_ it: Item) -> String {
