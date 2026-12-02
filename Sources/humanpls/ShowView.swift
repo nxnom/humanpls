@@ -304,11 +304,11 @@ struct ShowRoot: View {
                         Text("F flips A and B  ·  ⌘-click another image to change the pair, or click one image to go back")
                             .font(.caption).foregroundStyle(.secondary).padding(6).frame(maxWidth: .infinity).background(.bar)
                     } else if let group = model.modelGroup {
-                        ModelStage(items: group, pins: $model.state.pins, landmarks: model.job.landmarks != nil).id(group.map(\.key).joined())
+                        ModelStage(items: group, pins: $model.state.pins, edits: $model.state.edits, landmarks: model.job.landmarks != nil).id(group.map(\.key).joined())
                         Text("One control bar for all: same Action, time and camera  ·  ⌘-click to add or remove items  ·  click one item to go back")
                             .font(.caption).foregroundStyle(.secondary).padding(6).frame(maxWidth: .infinity).background(.bar)
                     } else if let it = model.current {
-                        ItemViewer(item: it, store: model.store, onMark: { t in model.addMark(it, time: t) }, pins: $model.state.pins, landmarks: model.job.landmarks != nil).id(it.key)
+                        ItemViewer(item: it, store: model.store, onMark: { t in model.addMark(it, time: t) }, pins: $model.state.pins, edits: $model.state.edits, landmarks: model.job.landmarks != nil).id(it.key)
                         if it.kind == .video || it.kind == .audio || (it.kind == .url && (Kinds.remoteKind(of: it.url ?? "") == .video || Kinds.remoteKind(of: it.url ?? "") == .audio)) { MarksPanel(model: model, item: it) }
                         Text(hint(it)).font(.caption).foregroundStyle(.secondary).padding(6).frame(maxWidth: .infinity).background(.bar)
                     }

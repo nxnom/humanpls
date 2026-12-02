@@ -17,6 +17,7 @@ struct ModelPanel: Encodable, Equatable {
     var sha256: String?               // a model's version (landmarks belong to this exact file)
     var error: String?
     var pins: [Pin3D]?                // notes made before (the page shows them again after a reload)
+    var edits: ModelEdits?            // skeleton edits and prop moves made before
 }
 
 struct ModelPageConfig: Encodable, Equatable {
@@ -101,6 +102,7 @@ struct ModelWeb: NSViewRepresentable {
     let roots: [String]
     var onReady: ((WKWebView) -> Void)? = nil
     var onPins: (([String: [Pin3D]]) -> Void)? = nil
+    var onEdits: (([String: ModelEdits]) -> Void)? = nil
 
     func makeCoordinator() -> Coordinator { Coordinator() }
 
@@ -116,6 +118,7 @@ struct ModelWeb: NSViewRepresentable {
         w.navigationDelegate = context.coordinator
         context.coordinator.onReady = onReady
         context.coordinator.onPins = onPins
+        context.coordinator.onEdits = onEdits
         load(w, context.coordinator)
         return w
     }
@@ -123,6 +126,7 @@ struct ModelWeb: NSViewRepresentable {
     func updateNSView(_ w: WKWebView, context: Context) {
         context.coordinator.onReady = onReady
         context.coordinator.onPins = onPins
+        context.coordinator.onEdits = onEdits
         if context.coordinator.loaded != config { load(w, context.coordinator) }
     }
 
@@ -143,6 +147,7 @@ struct ModelWeb: NSViewRepresentable {
         var loaded: ModelPageConfig?
         var onReady: ((WKWebView) -> Void)?
         var onPins: (([String: [Pin3D]]) -> Void)?
+        var onEdits: (([String: ModelEdits]) -> Void)?
 
         func userContentController(_ u: WKUserContentController, didReceive m: WKScriptMessage) {
             guard let d = m.body as? [String: Any] else { return }
@@ -153,6 +158,9 @@ struct ModelWeb: NSViewRepresentable {
             if d["type"] as? String == "pins", let raw = d["pins"],
                let data = try? JSONSerialization.data(withJSONObject: raw),
                let pins = try? JSONDecoder().decode([String: [Pin3D]].self, from: data) { onPins?(pins) }
+            if d["type"] as? String == "edits", let raw = d["edits"],
+               let data = try? JSONSerialization.data(withJSONObject: raw),
+               let e = try? JSONDecoder().decode([String: ModelEdits].self, from: data) { onEdits?(e) }
         }
 
         func webView(_ w: WKWebView, decidePolicyFor action: WKNavigationAction, decisionHandler: @escaping @MainActor (WKNavigationActionPolicy) -> Void) {
@@ -174,7 +182,7 @@ final class ModelLoad: ObservableObject {
     @Published var config: ModelPageConfig?
     @Published var roots: [String] = []
 
-    func prepare(_ items: [Item], pins: [String: [Pin3D]] = [:], notes: Bool = false, landmarks: Bool = false) async {
+    func prepare(_ items: [Item], pins: [String: [Pin3D]] = [:], edits: [String: ModelEdits] = [:], notes: Bool = false, landmarks: Bool = false) async {
         config = nil
         steps = items.filter { $0.kind == .model && ModelConverter.needsBlender($0.path ?? "") }
             .map { Step(id: $0.key, name: $0.fileName ?? $0.key, state: "waiting") }
@@ -186,6 +194,7 @@ final class ModelLoad: ObservableObject {
             roots.insert((path as NSString).deletingLastPathComponent)
             var panel = ModelPanel(key: it.key, kind: "model", label: it.answerName ?? it.fileName ?? it.key, url: ModelScheme.fileURL(path), size: size)
             panel.pins = pins[it.key]
+            panel.edits = edits[it.key]
             switch it.kind {
             case .image: panel.kind = "image"
             case .video: panel.kind = "video"
@@ -224,6 +233,7 @@ struct ModelStage: View {
     let items: [Item]
     /// show: notes the person pins on the models go here (and into the answer). nil: no Note buttons (pick).
     var pins: Binding<[String: [Pin3D]]>? = nil
+    var edits: Binding<[String: ModelEdits]?>? = nil
     var landmarks = false
     @StateObject private var load = ModelLoad()
     @ObservedObject private var watch = FileWatch.shared
@@ -235,6 +245,11 @@ struct ModelStage: View {
                     var all = b.wrappedValue
                     for it in items { all[it.key] = new[it.key] }   // only the items of this page
                     b.wrappedValue = all.filter { !$0.value.isEmpty }
+                } }, onEdits: edits.map { b in { new in
+                    var all = b.wrappedValue ?? [:]
+                    for it in items { all[it.key] = new[it.key] }
+                    let kept = all.filter { !$0.value.isEmpty }
+                    b.wrappedValue = kept.isEmpty ? nil : kept
                 } })
             } else {
                 VStack(spacing: 10) {
@@ -256,7 +271,7 @@ struct ModelStage: View {
         .background(Color(nsColor: .windowBackgroundColor))
         // a file written again (same path) is loaded again
         .task(id: items.map { "\($0.key)\($0.path ?? "")\(watch.version($0.path))" }.joined(separator: "|")) {
-            await load.prepare(items, pins: pins?.wrappedValue ?? [:], notes: pins != nil, landmarks: landmarks)
+            await load.prepare(items, pins: pins?.wrappedValue ?? [:], edits: edits?.wrappedValue ?? [:], notes: pins != nil, landmarks: landmarks)
         }
     }
 }

@@ -58,11 +58,54 @@ public struct Pin3D: Codable, Identifiable, Hashable, Sendable {
     }
 }
 
+/// A joint the person moved or added in the skeleton editor (rest pose, the file's coordinates: glTF, Y up).
+public struct JointEdit: Codable, Hashable, Sendable {
+    public var name: String
+    public var parent: String?
+    public var added: Bool?
+    public var from: [Double]?        // where it was (nil for an added joint)
+    public var to: [Double]
+    public init(name: String, parent: String? = nil, added: Bool? = nil, from: [Double]? = nil, to: [Double]) {
+        self.name = name; self.parent = parent; self.added = added; self.from = from; self.to = to
+    }
+    public var text: String {
+        let f = { (v: [Double]) in v.count == 3 ? String(format: "(%.3f, %.3f, %.3f)", v[0], v[1], v[2]) : "?" }
+        if added == true { return "added joint \(name)\(parent.map { " under \($0)" } ?? "") at \(f(to))" }
+        guard let a = from, a.count == 3, to.count == 3 else { return "joint \(name) to \(f(to))" }
+        return String(format: "joint %@ moved (%.1f, %.1f, %.1f) cm", name, (to[0] - a[0]) * 100, (to[1] - a[1]) * 100, (to[2] - a[2]) * 100) + " to \(f(to))"
+    }
+}
+
+/// A prop the person moved or turned with the gizmo: an offset in the prop's own space, kept on every frame.
+public struct PropEdit: Codable, Hashable, Sendable {
+    public var object: String
+    public var move: [Double]         // in the prop's own units and axes
+    public var moveMeters: [Double]?  // the same move in meters (file units)
+    public var rotate: [Double]       // degrees around the prop's own X, Y, Z
+    public init(object: String, move: [Double], moveMeters: [Double]? = nil, rotate: [Double]) {
+        self.object = object; self.move = move; self.moveMeters = moveMeters; self.rotate = rotate
+    }
+    public var text: String {
+        let m = moveMeters ?? move
+        return String(format: "%@: move (%.3f, %.3f, %.3f) m, rotate (%.1f, %.1f, %.1f)° in its own axes", object,
+                      m.count > 0 ? m[0] : 0, m.count > 1 ? m[1] : 0, m.count > 2 ? m[2] : 0,
+                      rotate.count > 0 ? rotate[0] : 0, rotate.count > 1 ? rotate[1] : 0, rotate.count > 2 ? rotate[2] : 0)
+    }
+}
+
+public struct ModelEdits: Codable, Hashable, Sendable {
+    public var joints: [JointEdit] = []
+    public var props: [PropEdit] = []
+    public init(joints: [JointEdit] = [], props: [PropEdit] = []) { self.joints = joints; self.props = props }
+    public var isEmpty: Bool { joints.isEmpty && props.isEmpty }
+}
+
 /// What the person added while looking at files in `show`: marks, annotated copies, and a message.
 public struct ShowState: Codable, Sendable {
     public var landmarksSaved: String?                // "saved 2 to /path (mouth, left_eye)", added to the answer
     public var marks: [String: [Mark]] = [:]          // item key -> marks, in time order
     public var pins: [String: [Pin3D]] = [:]          // item key -> notes on a 3D model, in the order made
+    public var edits: [String: ModelEdits]? = nil     // item key -> skeleton edits and prop moves (3D)
     public var annotated: [String: String] = [:]      // item key -> path of the annotated PNG
     public var message: String = ""
     public var files: [String] = []                   // files the person attached to the message
@@ -97,6 +140,7 @@ public enum ShowAnswer {
                 parts.append(n.isEmpty ? "@\(m.timeText)" : "@\(m.timeText) \"\(n)\"")
             }
             parts += (state.pins[it.key] ?? []).map(\.text)
+            if let e = state.edits?[it.key] { parts += e.joints.map(\.text) + e.props.map(\.text) }
             if !parts.isEmpty { lines.append("\(it.fileName ?? it.key): " + parts.joined(separator: "; ")) }
             if let a = state.annotated[it.key] { lines.append("\(it.fileName ?? it.key): annotated \(AnswerText.quoted(a))") }
         }

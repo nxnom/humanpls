@@ -322,6 +322,16 @@ final class CoreTests: XCTestCase {
         XCTAssertEqual(p.text, "Walk f9 on bag_body (0.100, 0.400, 0.100) rest (0.100, 0.400, 0.100) \"strap joins here\"")
     }
 
+    func testSkeletonAndPropEditsInTheAnswer() {
+        var st = ShowState()
+        st.edits = ["A": ModelEdits(joints: [JointEdit(name: "RightHand", parent: "RightForeArm", from: [-0.32, 0.74, -0.017], to: [-0.39, 0.74, -0.017]),
+                                             JointEdit(name: "index_tip", parent: "RightIndex2", added: true, to: [-0.353, 0.659, -0.006])],
+                                    props: [PropEdit(object: "bag_body", move: [0, 0, 0.5], moveMeters: [0, 0, 0.018], rotate: [0, 0, 15])])]
+        let job = Job(id: "look", mode: .show, title: "t", sections: [Question(id: "q", items: [Item(key: "A", kind: .model, path: "/tmp/lady.glb")])])
+        XCTAssertEqual(ShowAnswer.make(job: job, state: st),
+                       "[look]\nlady.glb: joint RightHand moved (-7.0, 0.0, 0.0) cm to (-0.390, 0.740, -0.017); added joint index_tip under RightIndex2 at (-0.353, 0.659, -0.006); bag_body: move (0.000, 0.000, 0.018) m, rotate (0.0, 0.0, 15.0)° in its own axes")
+    }
+
     func testRangeNoteText() {
         XCTAssertEqual(Pin3D(id: "1", action: "Walk", frame: 10, frameEnd: 25, note: "bag goes into the leg").text, "Walk f10–f25 \"bag goes into the leg\"")
         XCTAssertEqual(Pin3D(id: "2", action: "Walk", frame: 4, note: "x").text, "Walk f4 \"x\"")
