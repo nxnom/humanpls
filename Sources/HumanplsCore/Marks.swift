@@ -21,22 +21,30 @@ public struct Mark: Codable, Identifiable, Hashable, Sendable {
 /// In the answer: `Walk f10 at LeftArm (0.12, 1.05, 0.02) rest (0.15, 1.30, 0.02) "torn here"` or `Idle f30 "head tilts"`.
 public struct Pin3D: Codable, Identifiable, Hashable, Sendable {
     public var id: String
+    public var uid: String?           // stable id (UUID) of the note: a rename or a duplicate name never loses a landmark
     public var action: String?        // nil = rest pose
     public var frame: Int?
+    public var frameEnd: Int?         // a range note: frame ... frameEnd
     public var bone: String?
     public var point: [Double]?       // model units, x y z, in the pose of that frame
     public var rest: [Double]?        // the same spot in the rest pose (the same for every Action)
     public var size: [Double]?        // an area (a box dragged over the model): its size in the rest pose, x y z
     public var verts: [String: [Int]]? // an area: its vertices, by mesh name (vertex order of the model as loaded)
     public var note: String
-    public init(id: String, action: String? = nil, frame: Int? = nil, bone: String? = nil, point: [Double]? = nil,
-                rest: [Double]? = nil, size: [Double]? = nil, verts: [String: [Int]]? = nil, note: String = "") {
-        self.id = id; self.action = action; self.frame = frame; self.bone = bone; self.point = point; self.rest = rest
-        self.size = size; self.verts = verts; self.note = note
+    public init(id: String, uid: String? = nil, action: String? = nil, frame: Int? = nil, frameEnd: Int? = nil, bone: String? = nil,
+                point: [Double]? = nil, rest: [Double]? = nil, size: [Double]? = nil, verts: [String: [Int]]? = nil, note: String = "") {
+        self.id = id; self.uid = uid; self.action = action; self.frame = frame; self.frameEnd = frameEnd; self.bone = bone; self.point = point
+        self.rest = rest; self.size = size; self.verts = verts; self.note = note
+    }
+
+    /// "Walk f10" or "Walk f10–f25" (a range note); "rest pose" without an Action
+    public var when: String {
+        guard let a = action else { return "rest pose" }
+        return frameEnd.map { "\(a) f\(frame ?? 0)–f\($0)" } ?? "\(a) f\(frame ?? 0)"
     }
 
     public var text: String {
-        var s = action.map { "\($0) f\(frame ?? 0)" } ?? "rest pose"
+        var s = when
         if size != nil { s += " area" }
         if let b = bone { s += " at \(b)" }
         if let p = point, p.count == 3 { s += String(format: " (%.3f, %.3f, %.3f)", p[0], p[1], p[2]) }

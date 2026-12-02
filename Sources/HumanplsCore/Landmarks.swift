@@ -1,11 +1,11 @@
 import Foundation
 import CryptoKit
 
-/// Landmarks: named regions of a 3D model (eyes, mouth, a belt buckle...) that the person marked once with area notes
-/// in `show --landmarks FILE` (every area note there is a landmark, named by its text). Saved next to the character so later tools can use them without asking again.
+/// Landmarks: named points and regions of a 3D model (eyes, mouth, a finger joint...) that the person marked once in
+/// `show --landmarks FILE`: a clicked point or a painted area with a name is a landmark, named by its text. Saved next to the character so later tools can use them without asking again.
 ///
-/// {"version": 1, "model": "/abs/hero.glb", "model_sha256": "...", "landmarks": {"mouth": {"bone": "mixamorig:Head",
-///   "rest_center": [x, y, z], "rest_size": [w, h, d], "vertices": {"mesh": [12, 13]}, "noted_at": "Idle f30",
+/// {"version": 1, "model": "/abs/hero.glb", "model_sha256": "...", "landmarks": {"mouth": {"kind": "area", "id": "<uuid>",
+///   "bone": "mixamorig:Head", "rest_center": [x, y, z], "rest_size": [w, h, d], "vertices": {"mesh": [12, 13]}, "noted_at": "Idle f30",
 ///   "updated": "2026-12-01T10:00:00Z"}}}
 public enum Landmarks {
     /// The landmark name of an area note: its text as a key ("Belt buckle" -> belt_buckle, "left eye" -> left_eye).
@@ -17,10 +17,21 @@ public enum Landmarks {
         return n.isEmpty ? nil : n
     }
 
-    /// The landmark names these notes are saved under.
-    public static func names(_ pins: [Pin3D]) -> Set<String> {
-        Set(pins.compactMap { p in p.size == nil ? nil : name(for: p.note) })
+    /// The notes that are landmarks, with the name each one is saved under: every named note with a spot on the model
+    /// (a clicked point or a painted area). A name used again gets _2, _3 in the order the notes were made, so a
+    /// duplicate never overwrites another landmark.
+    public static func named(_ pins: [Pin3D]) -> [(String, Pin3D)] {
+        var seen: [String: Int] = [:]
+        return pins.compactMap { p in
+            guard p.point != nil || p.size != nil, let n = name(for: p.note) else { return nil }
+            seen[n, default: 0] += 1
+            let k = seen[n]!
+            return (k > 1 ? "\(n)_\(k)" : n, p)
+        }
     }
+
+    /// The landmark names these notes are saved under.
+    public static func names(_ pins: [Pin3D]) -> Set<String> { Set(named(pins).map(\.0)) }
 
     public static func sha256(_ path: String) -> String? {
         guard let h = FileHandle(forReadingAtPath: path) else { return nil }
@@ -35,10 +46,7 @@ public enum Landmarks {
     @discardableResult
     /// removing: names to take out of the file (landmark notes that were deleted or renamed in this window).
     public static func save(to file: String, model: String, pins: [Pin3D], removing: Set<String> = [], now: Date = Date()) throws -> [String] {
-        let areas = pins.compactMap { p -> (String, Pin3D)? in
-            guard p.size != nil, let n = name(for: p.note) else { return nil }
-            return (n, p)
-        }
+        let areas = named(pins)
         guard !areas.isEmpty || !removing.isEmpty else { return [] }
         let sha = sha256(model) ?? ""
         var root: [String: Any] = [:]
@@ -48,10 +56,15 @@ public enum Landmarks {
         }
         var marks = root["landmarks"] as? [String: Any] ?? [:]
         for n in removing where !areas.contains(where: { $0.0 == n }) { marks.removeValue(forKey: n) }
+        // a note saved before under another name (renamed): the old entry with the same id goes
+        let ids = Set(areas.compactMap { $0.1.uid })
+        for (k, v) in marks { if let id = (v as? [String: Any])?["id"] as? String, ids.contains(id), !areas.contains(where: { $0.0 == k }) { marks.removeValue(forKey: k) } }
         let stamp = ISO8601DateFormatter().string(from: now)
         for (n, p) in areas {
-            var m: [String: Any] = ["rest_center": p.rest ?? p.point ?? [], "rest_size": p.size ?? [], "updated": stamp,
-                                    "noted_at": p.action.map { "\($0) f\(p.frame ?? 0)" } ?? "rest pose"]
+            var m: [String: Any] = ["rest_center": p.rest ?? p.point ?? [], "kind": p.size == nil ? "point" : "area", "updated": stamp,
+                                    "noted_at": p.when]
+            if let z = p.size { m["rest_size"] = z }
+            if let u = p.uid { m["id"] = u }
             if let b = p.bone { m["bone"] = b }
             if let v = p.verts { m["vertices"] = v.mapValues { $0.sorted() } }
             marks[n] = m

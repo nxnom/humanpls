@@ -14,6 +14,7 @@ struct ModelPanel: Encodable, Equatable {
     var url: String                   // relative to the page: f/<absolute path>
     var size: Int?                    // the file the person gave
     var convertedSize: Int?           // the GLB Blender made from it
+    var sha256: String?               // a model's version (landmarks belong to this exact file)
     var error: String?
     var pins: [Pin3D]?                // notes made before (the page shows them again after a reload)
 }
@@ -189,6 +190,7 @@ final class ModelLoad: ObservableObject {
             case .image: panel.kind = "image"
             case .video: panel.kind = "video"
             case .model:
+                if landmarks { panel.sha256 = Landmarks.sha256(path) }
                 if ModelConverter.needsBlender(path) {
                     set(it.key, "converting with Blender…")
                     do {
@@ -283,22 +285,24 @@ enum Snapshot3D {
     static var window: NSWindow?
 
     static func run(_ argv: [String]) -> Never {
-        var files: [String] = [], js: String?, out: String?
+        var files: [String] = [], js: String?, out: String?, notes = false, landmarks = false
         var i = 0
         while i < argv.count {
             if argv[i] == "--js", i + 1 < argv.count { js = argv[i + 1]; i += 2; continue }
+            if argv[i] == "--notes" { notes = true; i += 1; continue }               // Note / Paint tools on (as in show)
+            if argv[i] == "--landmarks" { notes = true; landmarks = true; i += 1; continue }
             if out == nil { out = argv[i] } else { files.append(argv[i]) }
             i += 1
         }
         guard let out, !files.isEmpty, let job = try? JobBuilder().show(id: "snapshot", title: "snapshot", paths: files) else {
-            FileHandle.standardError.write(Data("usage: humanpls snapshot3d OUT.png [--js CODE] FILE...\n".utf8)); exit(2)
+            FileHandle.standardError.write(Data("usage: humanpls snapshot3d OUT.png [--js CODE] [--notes] [--landmarks] FILE...\n".utf8)); exit(2)
         }
         let items = job.sections[0].items
         let app = NSApplication.shared
         app.setActivationPolicy(.accessory)
         let load = ModelLoad()
         Task { @MainActor in
-            await load.prepare(items)
+            await load.prepare(items, notes: notes, landmarks: landmarks)
             for s in load.steps where s.failed { print("convert \(s.name): \(s.state)") }
             guard let config = load.config else { exit(1) }
             let w = NSWindow(contentRect: NSRect(x: 80, y: 80, width: 1200, height: 760), styleMask: [.titled], backing: .buffered, defer: false)

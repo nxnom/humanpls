@@ -54,12 +54,17 @@ Without --wait, Send pastes the answer into the terminal that ran this command a
   .glb and .gltf are shown as they are. .fbx and .blend are converted to GLB with Blender in the background
   ($BLENDER, /Applications/Blender.app, or `blender` on PATH): the armature, the skinned meshes and all Actions.
   The result is cached by file hash, so a second show is instant.
-  The viewer: orbit, zoom, pan, camera presets, Spin; every Action with play, frame scrubber and speed;
-  wireframe, skeleton, X-ray, skin weights of one bone, matte / unlit light; info (counts, Actions, textures);
-  measuring (two clicks) and bone lengths. Example: compare three generated models with their input image:
+  The viewer (Blender-like): View menu (front 1, side 3, back Ctrl+1, top 7, upper body, face) and an axis gizmo
+  with pan and zoom handles; Shift+scroll or the Pan tool (H) pans; 4 shading modes (wireframe, solid, material,
+  unlit; Z), X-ray, Overlays (skeleton, skin weights, background); a timeline with the Action list (paused at open;
+  switching keeps playing/paused), frame field and speed; a sidebar (I) with Notes and Info; measuring and bone lengths.
+  Files with several animations that move different things (a character + its props) play them together.
+  Example: compare three generated models with their input image:
     humanpls show --title "Rig check" --compare input.png a.glb b.fbx c.blend
-  Landmarks: with --landmarks FILE.json and one 3D model, every area note (a box dragged in Note mode) is a landmark
-  named by its text (left eye -> left_eye, mouth, belt buckle -> belt_buckle; nothing is guessed). It is
+  Notes: Note tool (N) click = a point, Paint tool (B) = an area (brush, Alt erases, [ ] size, Enter done), timeline
+  Frame note (F) and Range note (R: start, then end). Cmd+Z / Shift+Cmd+Z undo and redo.
+  Landmarks: with --landmarks FILE.json and one 3D model, every named point or painted area is a landmark
+  named by its text (a name used again is saved as name_2, name_3: nothing is overwritten) (left eye -> left_eye, mouth, belt buckle -> belt_buckle; nothing is guessed). It is
   saved to FILE.json at once, Send is not needed: bone, center and size in the rest pose, and the vertex numbers of
   the area. A deleted note is taken out again. Names merge into the file; a file made for another version of the
   model (different SHA-256) is replaced. Example: humanpls show --title "Mark eyes and mouth" --landmarks hero.landmarks.json hero.glb

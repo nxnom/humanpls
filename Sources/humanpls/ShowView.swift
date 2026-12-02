@@ -93,7 +93,7 @@ final class ShowModel: ObservableObject {
         do {
             try Landmarks.save(to: file, model: path, pins: pins, removing: savedHere.subtracting(now))
             savedHere = now
-            state.landmarksSaved = now.isEmpty ? "none in this window (drag over a part in Note mode and name it: eye, mouth, nose... or #any_name)"
+            state.landmarksSaved = now.isEmpty ? "none in this window (Note tool: click a spot, or Paint tool: paint an area, and name it: eye, mouth, thumb tip...)"
                 : "saved \(now.sorted().joined(separator: ", ")) to \(AnswerText.quoted(file))"
         } catch { state.landmarksSaved = "could not save \(AnswerText.quoted(file)): \(error.localizedDescription)" }
     }

@@ -4246,33 +4246,49 @@ void main() {
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>3D</title>
 <!--
-  humanpls 3D viewer. One page shows one model, or several models in a grid with one shared control bar
-  (same Action, same time, same camera). Images and videos can sit in the grid next to the models.
-  The app serves this page, three.js, config.json and the files from its own URL scheme: nothing goes to the network.
-  All panels are drawn by ONE WebGL renderer (scissor per cell), so there is one camera and one clock.
+  humanpls 3D viewer. One page shows one model, or several models in a grid with one shared camera, Action and clock.
+  Images and videos can sit in the grid next to the models. The app serves this page, three.js, config.json and the
+  files from its own URL scheme: nothing goes to the network. All panels are drawn by ONE WebGL renderer (scissor per
+  cell), so there is one camera and one clock.
+
+  Layout (Blender-like): header (View, Spin, X-ray, Overlays, 4 shading modes, sidebar), a tool column on the left of
+  the 3D view (Navigate, Pan, Note, Paint, Measure), a navigation gizmo on the right (axes, pan hand, zoom), a timeline
+  at the bottom (Action, play controls, frame, speed, frame and range notes) and a sidebar (Notes, Info).
 -->
 <style>
-:root { color-scheme: light dark; --bar: rgba(127,127,127,.10); --line: rgba(127,127,127,.28); --fg: #e8e8e8; --muted: #9a9a9a; --accent: #0a84ff; }
+:root { color-scheme: light dark; --bar: rgba(127,127,127,.10); --line: rgba(127,127,127,.28); --fg: #e8e8e8; --muted: #9a9a9a; --accent: #0a84ff; --btn: rgba(127,127,127,.16); }
 body.light { --fg: #1d1d1f; --muted: #6e6e73; }
 * { box-sizing: border-box; }
-html, body { margin: 0; height: 100%; overflow: hidden; font: 12px/1.35 -apple-system, "SF Pro Text", sans-serif; color: var(--fg); background: #1e1e20; }
+html, body { margin: 0; height: 100%; overflow: hidden; font: 12px/1.35 -apple-system, "SF Pro Text", sans-serif; color: var(--fg); background: #1e1e20; user-select: none; -webkit-user-select: none; }
 body.light { background: #f2f2f4; }
 #app { display: flex; flex-direction: column; height: 100%; }
-.bar { display: flex; align-items: center; gap: 4px; padding: 5px 6px; background: var(--bar); border-bottom: 1px solid var(--line); flex-wrap: wrap; }
-#bottom { border-top: 1px solid var(--line); border-bottom: 0; flex-direction: column; align-items: stretch; gap: 6px; flex-wrap: nowrap; }
-#bottom .row:last-child { flex-wrap: nowrap; }
-.row { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
-.sep { width: 1px; height: 18px; background: var(--line); margin: 0 2px; }
-.lbl { color: var(--muted); }
-button, select { font: inherit; color: var(--fg); background: rgba(127,127,127,.16); border: 1px solid var(--line); border-radius: 6px; padding: 2px 7px; cursor: default; }
+.bar { display: flex; align-items: center; gap: 4px; padding: 4px 6px; background: var(--bar); border-bottom: 1px solid var(--line); flex-wrap: nowrap; min-height: 32px; }
+.grow { flex: 1; }
+.sep { width: 1px; height: 18px; background: var(--line); margin: 0 3px; flex: none; }
+button, select, input[type=number] { font: inherit; color: var(--fg); background: var(--btn); border: 1px solid var(--line); border-radius: 6px; padding: 2px 7px; cursor: default; }
 button:hover { background: rgba(127,127,127,.26); }
 button.on { background: var(--accent); border-color: var(--accent); color: #fff; }
 button:disabled { opacity: .4; }
-select { padding: 1px 4px; max-width: 150px; }
-#actions { overflow-x: auto; flex-wrap: nowrap; padding-bottom: 2px; }
-#actions button { white-space: nowrap; }
-#scrub { flex: 1; min-width: 160px; accent-color: var(--accent); }
-#time { font: 11px ui-monospace, "SF Mono", Menlo, monospace; color: var(--muted); min-width: 170px; text-align: right; }
+select { padding: 1px 4px; }
+.ib { width: 28px; height: 24px; padding: 0; display: inline-flex; align-items: center; justify-content: center; flex: none; }
+.ib svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
+.grp { display: inline-flex; flex: none; }
+.grp .ib { border-radius: 0; margin-left: -1px; }
+.grp .ib:first-child { border-radius: 6px 0 0 6px; margin-left: 0; }
+.grp .ib:last-child { border-radius: 0 6px 6px 0; }
+.menu-btn::after { content: " ▾"; color: var(--muted); }
+.menu { position: fixed; z-index: 20; min-width: 190px; padding: 4px; border-radius: 8px; background: rgba(36,36,40,.98); border: 1px solid var(--line); box-shadow: 0 8px 24px rgba(0,0,0,.45); display: none; color: #e8e8e8; }
+.menu.open { display: block; }
+.menu .it { display: flex; justify-content: space-between; gap: 18px; padding: 4px 8px; border-radius: 5px; white-space: nowrap; }
+.menu .it:hover { background: var(--accent); color: #fff; }
+.menu .it .k { color: #9a9a9a; font-size: 11px; }
+.menu .it:hover .k { color: #e8f1ff; }
+.menu .it.chk { justify-content: flex-start; gap: 0; }
+.menu .it.chk .k { margin-left: auto; padding-left: 18px; }
+.menu .it.chk::before { content: "  "; white-space: pre; width: 14px; display: inline-block; }
+.menu .it.chk.on::before { content: "✓ "; }
+.menu .row2 { padding: 4px 8px; display: flex; gap: 6px; align-items: center; }
+.menu hr { border: 0; border-top: 1px solid rgba(127,127,127,.28); margin: 4px 0; }
 #main { flex: 1; display: flex; min-height: 0; }
 #stage { flex: 1; position: relative; min-width: 0; }
 #canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
@@ -4280,74 +4296,136 @@ select { padding: 1px 4px; max-width: 150px; }
 .cell { position: relative; overflow: hidden; outline: 1px solid var(--line); }
 .cell.media { background: #000; display: flex; align-items: center; justify-content: center; }
 .cell.media img, .cell.media video { max-width: 100%; max-height: 100%; object-fit: contain; pointer-events: none; }
-.turn { position: absolute; top: 5px; right: 6px; padding: 1px 7px; border-radius: 10px; background: rgba(0,0,0,.55); color: #fff; border: 0; font-size: 11px; z-index: 2; }
-.tag { position: absolute; top: 6px; left: 6px; padding: 2px 8px; border-radius: 10px; background: rgba(0,0,0,.55); color: #fff; font-weight: 600; pointer-events: none; max-width: calc(100% - 12px); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.turn { position: absolute; bottom: 6px; right: 6px; padding: 1px 7px; border-radius: 10px; background: rgba(0,0,0,.55); color: #fff; border: 0; font-size: 11px; z-index: 2; }
+.tag { position: absolute; top: 6px; left: 46px; padding: 2px 8px; border-radius: 10px; background: rgba(0,0,0,.55); color: #fff; font-weight: 600; pointer-events: none; max-width: calc(100% - 140px); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .status { position: absolute; left: 0; right: 0; bottom: 8px; text-align: center; color: #fff; text-shadow: 0 1px 2px #000; pointer-events: none; padding: 0 8px; }
 .status.err { color: #ff6b6b; white-space: pre-line; font-size: 11px; }
 .msr { position: absolute; transform: translate(-50%, -130%); padding: 1px 6px; border-radius: 5px; background: rgba(255,200,0,.92); color: #000; font: 11px ui-monospace, Menlo, monospace; pointer-events: none; white-space: nowrap; }
-#tip { position: fixed; padding: 2px 6px; border-radius: 5px; background: rgba(0,0,0,.8); color: #fff; pointer-events: none; display: none; z-index: 5; font: 11px ui-monospace, Menlo, monospace; }
-#side { width: 320px; overflow: auto; border-left: 1px solid var(--line); background: var(--bar); padding: 8px 10px; display: none; }
+#tip { position: fixed; padding: 2px 6px; border-radius: 5px; background: rgba(0,0,0,.8); color: #fff; pointer-events: none; display: none; z-index: 30; font: 11px ui-monospace, Menlo, monospace; }
+/* tool column (left) and navigation gizmo (right) float over the 3D view */
+#tools { position: absolute; left: 6px; top: 6px; z-index: 8; display: flex; flex-direction: column; gap: 2px; padding: 3px; border-radius: 8px; background: rgba(30,30,32,.72); border: 1px solid var(--line); }
+#tools .ib { width: 30px; height: 28px; border: 0; background: transparent; color: #ddd; border-radius: 6px; }
+#tools .ib:hover { background: rgba(127,127,127,.3); }
+#tools .ib.on { background: var(--accent); color: #fff; }
+#nav { position: absolute; right: 8px; top: 8px; z-index: 8; display: flex; flex-direction: column; align-items: center; gap: 6px; }
+#gizmo { width: 78px; height: 78px; border-radius: 50%; }
+#gizmo:hover { background: rgba(127,127,127,.18); }
+#gizmo text { font: bold 9px -apple-system, sans-serif; fill: #111; pointer-events: none; }
+#gizmo circle.ax { cursor: pointer; }
+.navb { width: 30px; height: 30px; border-radius: 50%; border: 0; background: rgba(30,30,32,.65); color: #ddd; display: inline-flex; align-items: center; justify-content: center; padding: 0; cursor: grab; }
+.navb:hover { background: rgba(127,127,127,.45); }
+.navb svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
+#toolhint { position: absolute; left: 50%; bottom: 10px; transform: translateX(-50%); z-index: 8; display: none; align-items: center; gap: 6px; padding: 3px 8px; border-radius: 8px; background: rgba(30,30,32,.88); border: 1px solid var(--line); color: #e8e8e8; white-space: nowrap; font-size: 11px; }
+#toolhint.show { display: flex; }
+#toolhint button { padding: 1px 7px; color: #e8e8e8; }
+#toolhint .warn { color: #ffb340; }
+.brush { position: fixed; z-index: 9; border: 1.5px solid #ff9f0a; border-radius: 50%; pointer-events: none; display: none; box-shadow: 0 0 0 1px rgba(0,0,0,.4); }
+.brush.erase { border-color: #ff453a; border-style: dashed; }
+/* sidebar */
+#side { width: 330px; overflow: auto; border-left: 1px solid var(--line); background: var(--bar); padding: 8px 10px; display: none; user-select: text; -webkit-user-select: text; }
 #side.open { display: block; }
+#side .tabs { display: flex; gap: 4px; margin-bottom: 8px; }
 #side h3 { font-size: 11px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); margin: 12px 0 4px; }
-#side h3:first-child { margin-top: 0; }
+#side h3:first-of-type { margin-top: 0; }
 #side table { border-collapse: collapse; width: 100%; }
 #side td, #side th { text-align: left; padding: 2px 4px; vertical-align: top; border-bottom: 1px solid var(--line); }
 #side th { color: var(--muted); font-weight: 500; }
 #side .num { font-family: ui-monospace, Menlo, monospace; }
 #side .small { color: var(--muted); font-size: 11px; }
+.nl { display: flex; gap: 6px; align-items: flex-start; padding: 5px 4px; border-bottom: 1px solid var(--line); }
+.nl .sw { width: 10px; height: 10px; border-radius: 3px; margin-top: 3px; flex: none; }
+.nl .tx { flex: 1; min-width: 0; }
+.nl .tx b { font-weight: 600; }
+.nl .tx .c { color: var(--muted); font-size: 11px; display: block; }
+.nl button { padding: 0 6px; font-size: 11px; }
 .hint { color: var(--muted); font-size: 11px; }
 .pin { position: absolute; transform: translate(8px, -50%); padding: 1px 6px; border-radius: 5px; background: rgba(0,190,255,.92); color: #000; font: 11px -apple-system, sans-serif; white-space: nowrap; max-width: 260px; overflow: hidden; text-overflow: ellipsis; z-index: 3; cursor: pointer; }
 .pin.lm { background: rgba(60,210,110,.95); font-weight: 600; }
-#lmhint { color: #3cd26e; font-size: 11px; margin-left: 4px; }
+.pin.dup { outline: 2px solid #ffb340; }
 .pin.frame { position: static; transform: none; display: inline-block; margin: 2px 0; }
-.pins-frame { position: absolute; left: 6px; bottom: 26px; display: flex; flex-direction: column; align-items: flex-start; z-index: 3; max-width: calc(100% - 12px); }
-.selrect { position: absolute; border: 1.5px dashed #00beff; background: rgba(0,190,255,.12); pointer-events: none; z-index: 4; display: none; }
-.pin-edit { position: absolute; z-index: 6; display: flex; flex-direction: column; gap: 4px; padding: 5px; border-radius: 7px; background: rgba(30,30,32,.95); border: 1px solid var(--line); box-shadow: 0 4px 16px rgba(0,0,0,.4); max-width: calc(100% - 8px); }
+.pins-frame { position: absolute; left: 46px; bottom: 26px; display: flex; flex-direction: column; align-items: flex-start; z-index: 3; max-width: calc(100% - 60px); }
+.pin-edit { position: absolute; z-index: 12; display: flex; flex-direction: column; gap: 4px; padding: 5px; border-radius: 7px; background: rgba(30,30,32,.95); border: 1px solid var(--line); box-shadow: 0 4px 16px rgba(0,0,0,.4); max-width: calc(100% - 8px); }
 .pin-edit .r { display: flex; gap: 4px; }
-.pin-edit input { font: inherit; width: 240px; min-width: 0; flex: 1; color: #fff; background: #000; border: 1px solid var(--line); border-radius: 5px; padding: 3px 6px; }
+.pin-edit input { font: inherit; width: 240px; min-width: 0; flex: 1; color: #fff; background: #000; border: 1px solid var(--line); border-radius: 5px; padding: 3px 6px; user-select: text; -webkit-user-select: text; }
 .pin-edit .ctx { color: #9a9a9a; font: 10px ui-monospace, Menlo, monospace; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.pin-edit .warn { color: #ffb340; font-size: 11px; }
+.pin-edit button { color: #e8e8e8; }
+/* timeline */
+#bottom { border-top: 1px solid var(--line); border-bottom: 0; flex-direction: column; align-items: stretch; gap: 3px; padding: 4px 8px 6px; }
+#bottom .row { display: flex; align-items: center; gap: 4px; }
+#actsel { max-width: 260px; }
+#frameIn { width: 58px; text-align: right; font: 11px ui-monospace, Menlo, monospace; padding: 2px 4px; }
+#time { font: 11px ui-monospace, Menlo, monospace; color: var(--muted); white-space: nowrap; }
+#chip { font-size: 11px; color: #ffb340; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#track { position: relative; height: 26px; }
+#scrub { position: absolute; left: 0; right: 0; top: 9px; width: 100%; margin: 0; accent-color: var(--accent); }
+#tmarks { position: absolute; left: 7px; right: 7px; top: 0; height: 8px; pointer-events: none; }
+#tmarks .tbar { position: absolute; top: 1px; height: 6px; border-radius: 3px; background: rgba(0,190,255,.75); }
+#tmarks .tbar.live { background: rgba(255,159,10,.85); }
+#tmarks .ttick { position: absolute; top: 0; width: 2px; height: 8px; background: rgba(0,190,255,.9); }
 </style>
 </head>
 <body>
 <div id="app">
   <div class="bar" id="top">
-    <button data-cam="front" title="Front (1)">Front</button><button data-cam="side" title="Side (2)">Side</button><button data-cam="back" title="Back (3)">Back</button><button data-cam="upper" title="Upper body (4)">Upper body</button><button data-cam="face" title="Face (5)">Face</button>
-    <button id="spin" title="Turn the camera around the model">Spin</button>
+    <button class="menu-btn" id="viewBtn" title="Camera views (1 front, 3 side, Ctrl+1 back, Ctrl+3 left, 7 top, 4 upper body, 5 face)">View</button>
+    <button class="ib" id="spin" title="Spin: turn the camera around the model"><svg viewBox="0 0 16 16"><path d="M13 8a5 5 0 1 1-2-4"/><path d="M11 1.5v3h-3"/></svg></button>
+    <div class="grow"></div>
+    <button class="ib" id="xray" title="X-ray: see-through mesh, bones visible (X, Alt+Z)"><svg viewBox="0 0 16 16"><rect x="2" y="2" width="8" height="8" rx="1"/><rect x="6" y="6" width="8" height="8" rx="1" stroke-dasharray="2 1.5"/></svg></button>
+    <button class="menu-btn" id="ovBtn" title="Overlays: skeleton, skin weights, background">Overlays</button>
     <div class="sep"></div>
-    <button id="wire" title="Wireframe (W)">Wireframe</button>
-    <button id="skel" title="Bones as lines, joints as dots. Hover a joint for its name, click it to select the bone (S)">Skeleton</button>
-    <button id="xray" title="See-through mesh, so the bones are visible (X)">X-ray</button>
-    <select id="weights" title="Skin weights of one bone: blue 0 → red 1"><option value="">Weights: off</option></select>
+    <div class="grp" id="shading">
+      <button class="ib" data-shade="wire" title="Wireframe (Z cycles)"><svg viewBox="0 0 16 16"><circle cx="8" cy="8" r="6"/><path d="M2 8h12M8 2c-3 3-3 9 0 12M8 2c3 3 3 9 0 12"/></svg></button>
+      <button class="ib" data-shade="solid" title="Solid: matte grey, shape only (Z cycles)"><svg viewBox="0 0 16 16"><circle cx="8" cy="8" r="6" fill="currentColor" fill-opacity=".55"/></svg></button>
+      <button class="ib" data-shade="material" title="Material: textures and lights, like a render (Z cycles)"><svg viewBox="0 0 16 16"><circle cx="8" cy="8" r="6"/><path d="M8 2a6 6 0 0 1 0 12z" fill="currentColor"/></svg></button>
+      <button class="ib" data-shade="unlit" title="Unlit: texture colors only, no lights (Z cycles)"><svg viewBox="0 0 16 16"><circle cx="8" cy="8" r="6" fill="currentColor"/></svg></button>
+    </div>
     <div class="sep"></div>
-    <span class="lbl">Light</span><button data-light="normal" class="on">Normal</button><button data-light="matte">Matte</button><button data-light="unlit">Unlit</button>
-    <button id="bg" title="Dark or light background">Light bg</button>
-    <div class="sep"></div>
-    <button id="measure" title="Click two points on a model to see the distance (M)">Measure</button>
-    <button id="clear" title="Remove the measurements">Clear</button>
-    <span id="notebtns"><div class="sep" style="display:inline-block;vertical-align:middle"></div>
-    <button id="note" title="Click a spot on a model, or drag a box over an area (a mouth, a sleeve), to pin a note there. It follows the body. The note goes into the answer with the Action, frame, bone and the spot or area in this frame and in the rest pose (N)">Note</button>
-    <button id="notef" title="A note at this Action and frame, for the model under the mouse (F)">Note frame</button>
-    <span id="lmhint" style="display:none" title="Note mode: drag a box over a part and name it (left eye, mouth, belt buckle, anything). Every named area is saved as a landmark at once (green label); deleting it takes it out again.">⚑ Landmarks: drag a box over a part and name it · saved right away</span></span>
-    <div class="sep"></div>
-    <button id="info" title="File size, counts, Actions, textures, bone lengths (I)">Info</button>
+    <button class="ib" id="sideBtn" title="Sidebar: notes and info (I)"><svg viewBox="0 0 16 16"><rect x="2" y="2.5" width="12" height="11" rx="1.5"/><path d="M10 2.5v11"/></svg></button>
   </div>
   <div id="main">
-    <div id="stage"><canvas id="canvas"></canvas><div id="grid"></div><div class="selrect" id="selrect"></div></div>
+    <div id="stage">
+      <canvas id="canvas"></canvas><div id="grid"></div>
+      <div id="tools">
+        <button class="ib on" data-tool="nav" title="Navigate: drag to orbit, right-drag or Shift+drag to pan, scroll to zoom (Esc)"><svg viewBox="0 0 16 16"><path d="M3 2l9 5-4 1-1 4z"/></svg></button>
+        <button class="ib" data-tool="pan" title="Pan: drag to move the view up, down and sideways (H)"><svg viewBox="0 0 16 16"><path d="M5 8V4a1 1 0 0 1 2 0v3M7 7V3a1 1 0 0 1 2 0v4M9 7V4a1 1 0 0 1 2 0v4M11 8V6a1 1 0 0 1 2 0v4c0 3-2 5-5 5s-4-1-5-3l-2-3a1 1 0 0 1 2-1l1 1.5"/></svg></button>
+        <button class="ib" data-tool="note" title="Note: click a spot to pin a note (it follows the body). A name saves it as a landmark (N)"><svg viewBox="0 0 16 16"><path d="M8 14s-4-4-4-7a4 4 0 0 1 8 0c0 3-4 7-4 7z"/><circle cx="8" cy="7" r="1.4"/></svg></button>
+        <button class="ib" data-tool="paint" title="Paint mark: paint an area on the surface (a face, a sleeve). Alt erases, [ ] brush size, Enter done (B)"><svg viewBox="0 0 16 16"><path d="M10 2l4 4-6 6-4-4z"/><path d="M4 8c-2 1-2 4-2 6 2 0 5 0 6-2"/></svg></button>
+        <button class="ib" data-tool="measure" title="Measure: click two points for the distance; click joints (Skeleton on) for bone lengths (M)"><svg viewBox="0 0 16 16"><path d="M2 11l9-9 3 3-9 9z"/><path d="M5 8l1.5 1.5M7 6l1.5 1.5M9 4l1.5 1.5"/></svg></button>
+      </div>
+      <div id="nav">
+        <svg id="gizmo" viewBox="-40 -40 80 80"></svg>
+        <button class="navb" id="panBtn" title="Drag to pan (move the view)"><svg viewBox="0 0 16 16"><path d="M5 8V4a1 1 0 0 1 2 0v3M7 7V3a1 1 0 0 1 2 0v4M9 7V4a1 1 0 0 1 2 0v4M11 8V6a1 1 0 0 1 2 0v4c0 3-2 5-5 5s-4-1-5-3l-2-3a1 1 0 0 1 2-1l1 1.5"/></svg></button>
+        <button class="navb" id="zoomBtn" title="Drag up/down to zoom"><svg viewBox="0 0 16 16"><circle cx="7" cy="7" r="4.5"/><path d="M10.5 10.5L14 14M5 7h4M7 5v4"/></svg></button>
+      </div>
+      <div id="toolhint"></div>
+    </div>
     <div id="side"></div>
   </div>
   <div class="bar" id="bottom">
-    <div class="row" id="actions"></div>
     <div class="row">
-      <button id="prev" title="One frame back (,)">◀︎</button>
-      <button id="play" title="Play / pause (Space)">Pause</button>
-      <button id="next" title="One frame forward (.)">▶︎</button>
-      <input type="range" id="scrub" min="0" max="1" step="0.001" value="0">
-      <span id="time"></span>
-      <div class="sep"></div>
-      <button data-speed="1" class="on">1×</button><button data-speed="0.5">0.5×</button><button data-speed="0.25">0.25×</button>
+      <select id="actsel" title="Action (animation). Rest pose = the pose in the file"></select>
+      <span id="chip"></span>
+      <div class="grow"></div>
+      <div class="grp">
+        <button class="ib" id="first" title="First frame (Shift+←)"><svg viewBox="0 0 16 16"><path d="M4 3v10M13 3L6 8l7 5z"/></svg></button>
+        <button class="ib" id="prev" title="One frame back (← or ,)"><svg viewBox="0 0 16 16"><path d="M11 3L4 8l7 5z"/></svg></button>
+        <button class="ib" id="play" title="Play / pause (Space)"></button>
+        <button class="ib" id="next" title="One frame forward (→ or .)"><svg viewBox="0 0 16 16"><path d="M5 3l7 5-7 5z"/></svg></button>
+        <button class="ib" id="last" title="Last frame (Shift+→)"><svg viewBox="0 0 16 16"><path d="M12 3v10M3 3l7 5-7 5z"/></svg></button>
+      </div>
+      <input type="number" id="frameIn" min="0" step="1" title="Frame (type a number)"><span id="time"></span>
+      <select id="speed" title="Playback speed"><option value="1">1×</option><option value="0.5">0.5×</option><option value="0.25">0.25×</option></select>
+      <span id="notebtns"><div class="sep" style="display:inline-block;vertical-align:middle"></div>
+      <button id="notef" title="A note at this frame (F)">⚑ Frame note</button>
+      <button id="noter" title="A note over a range of frames: press at the start frame, go to the end frame, press again (R)">⟦⟧ Range note</button></span>
     </div>
+    <div id="track"><div id="tmarks"></div><input type="range" id="scrub" min="0" max="1" step="0.001" value="0"></div>
   </div>
 </div>
+<div class="menu" id="viewMenu"></div>
+<div class="menu" id="ovMenu"></div>
+<div class="brush" id="brush"></div>
 <div id="tip"></div>
 <script src="three.js"></script>
 <script>
@@ -4357,17 +4435,29 @@ const T = window.THREE;
 const $ = (s) => document.querySelector(s);
 const post = (m) => { try { window.webkit.messageHandlers.hp.postMessage(m); } catch (e) {} };
 window.addEventListener('error', (e) => post({ type: 'error', message: String(e.message) }));
+const uuid = () => (crypto.randomUUID ? crypto.randomUUID() : 'u' + Math.random().toString(36).slice(2) + Date.now().toString(36));
+const ICON_PLAY = '<svg viewBox="0 0 16 16"><path d="M5 3l8 5-8 5z" fill="currentColor"/></svg>';
+const ICON_PAUSE = '<svg viewBox="0 0 16 16"><path d="M5 3v10M11 3v10" stroke-width="2.4"/></svg>';
+const ALL = '*all*';                      // the Action value "all animations of the file together"
 
 const cfg = await (await fetch('config.json')).json();
 const S = {                               // the shared state: one for all panels
-  action: null, playing: true, time: 0, speed: 1,
-  wire: false, skel: false, xray: false, heat: '', light: 'normal',
+  action: null, playing: false, time: 0, speed: 1,     // paused when the page opens (feedback needs a still frame)
+  shade: 'material', wire: false, skel: false, xray: false, heat: '', light: 'normal',
   dark: !window.matchMedia('(prefers-color-scheme: light)').matches,
-  spin: false, measure: false, picked: new Set(), note: false,
+  spin: false, tool: 'nav', measure: false, note: false, picked: new Set(),
+  brush: 36, range: null, sideTab: 'notes',
 };
-const pins = [];                         // notes: {id, key, action, frame, bone, point, note, p, boneObj, offset, el}
+const pins = [];                         // notes: {id, uid, key, action, frame, frameEnd, bone, point, note, p, boneObj, offset, el}
 let pinSeq = 0, lastPanel = null;
 if (cfg.background === 'light') S.dark = false;
+const PALETTE = [0x00beff, 0xff9f0a, 0x30d158, 0xbf5af2, 0xff375f, 0xffd60a, 0x64d2ff, 0xac8e68];
+
+// ---------- undo / redo (notes, paint strokes; later: skeleton edits, prop transforms) ----------
+const undoStack = [], redoStack = [];
+function doAct(a) { a.redo(); undoStack.push(a); redoStack.length = 0; }
+function undo() { const a = undoStack.pop(); if (a) { a.undo(); redoStack.push(a); } }
+function redo() { const a = redoStack.pop(); if (a) { a.redo(); undoStack.push(a); } }
 
 // ---------- renderer, camera, controls ----------
 const canvas = $('#canvas'), grid = $('#grid'), stage = $('#stage');
@@ -4380,7 +4470,32 @@ const camera = new T.PerspectiveCamera(30, 1, 0.005, 200);
 const controls = new T.OrbitControls(camera, grid);
 controls.enableDamping = true; controls.dampingFactor = 0.12; controls.autoRotateSpeed = 2.5;
 controls.screenSpacePanning = true;
+const MOUSE = { ROTATE: 0, DOLLY: 1, PAN: 2 };
 controls.addEventListener('start', () => { S.view = null; });       // the person moved the camera: keep it on resize
+
+// pan / zoom by hand (gizmo buttons, Shift+scroll): move camera and target together
+function panBy(dx, dy, h) {
+  const dist = camera.position.distanceTo(controls.target);
+  const k = 2 * dist * Math.tan(T.MathUtils.degToRad(camera.fov / 2)) / Math.max(1, h);
+  const right = new T.Vector3().setFromMatrixColumn(camera.matrixWorld, 0), up = new T.Vector3().setFromMatrixColumn(camera.matrixWorld, 1);
+  const off = right.multiplyScalar(-dx * k).add(up.multiplyScalar(dy * k));
+  camera.position.add(off); controls.target.add(off); S.view = null;
+}
+function zoomBy(f) { const v = camera.position.clone().sub(controls.target).multiplyScalar(f); camera.position.copy(controls.target).add(v); S.view = null; }
+stage.addEventListener('wheel', (e) => {     // Shift + scroll pans (before OrbitControls zooms)
+  if (!e.shiftKey) return;
+  e.preventDefault(); e.stopPropagation(); panBy(-e.deltaX || 0, -e.deltaY, stage.clientHeight);
+}, { capture: true, passive: false });
+function dragButton(el, onMove) {
+  el.addEventListener('pointerdown', (e) => {
+    e.preventDefault(); e.stopPropagation(); el.setPointerCapture(e.pointerId); let lx = e.clientX, ly = e.clientY;
+    const mv = (ev) => { onMove(ev.clientX - lx, ev.clientY - ly); lx = ev.clientX; ly = ev.clientY; };
+    const up = () => { el.removeEventListener('pointermove', mv); el.removeEventListener('pointerup', up); };
+    el.addEventListener('pointermove', mv); el.addEventListener('pointerup', up);
+  });
+}
+dragButton($('#panBtn'), (dx, dy) => panBy(dx, dy, stage.clientHeight));
+dragButton($('#zoomBtn'), (dx, dy) => zoomBy(Math.exp(dy * 0.01)));
 
 // ---------- panels ----------
 const panels = cfg.panels.map((p, i) => ({ ...p, index: i }));
@@ -4484,8 +4599,8 @@ async function loadModel(p) {
       }
     }
   });
-  // bones that are not used by a skin (a bare armature) still count
   model.traverse((o) => { if (o.isBone && !boneSet.has(o)) { boneSet.add(o); bones.push(o); } });
+  meshes.forEach((m, mi) => { m.userData.hpName = m.name || 'mesh' + mi; });
 
   let verts = 0, faces = 0;
   for (const g of geos) { const pos = g.attributes.position; if (!pos) continue; verts += pos.count; faces += (g.index ? g.index.count : pos.count) / 3; }
@@ -4506,7 +4621,15 @@ async function loadModel(p) {
 
   const clips = gltf.animations || [];
   const mixer = new T.AnimationMixer(model);
-  const clipInfo = clips.map((cl) => { const fps = estimateFps(cl); return { name: cl.name || 'Action', clip: cl, fps, frames: Math.round(cl.duration * fps) + 1 }; });
+  const clipInfo = clips.map((cl) => {
+    const fps = estimateFps(cl);
+    const nodes = new Set(cl.tracks.map((t) => t.name.split('.')[0]));
+    return { name: cl.name || 'Action', clip: cl, fps, frames: Math.round(cl.duration * fps) + 1, nodes };
+  });
+  // several animations that move DIFFERENT things (a character + its props, exported one per object) belong together
+  let together = clipInfo.length > 1;
+  for (let i = 0; together && i < clipInfo.length; i++) for (let j = i + 1; together && j < clipInfo.length; j++)
+    for (const x of clipInfo[i].nodes) if (clipInfo[j].nodes.has(x)) { together = false; break; }
 
   // skeleton overlay: lines between joints, a dot per joint
   const skelHelper = bones.length ? new T.SkeletonHelper(model) : null;
@@ -4522,20 +4645,16 @@ async function loadModel(p) {
     scene.add(joints);
   }
 
-  // measuring marks live inside the wrapper, so their coordinates are model units
-  const marks = new T.Group(); wrap.add(marks);
-
-  // rest positions of the bones in model units (for bone lengths)
+  const marks = new T.Group(); wrap.add(marks);     // measuring marks and note dots: model units
   const restPos = new Map();
   for (const b of bones) restPos.set(b.name, wrap.worldToLocal(b.getWorldPosition(new T.Vector3())));
-  // rest matrices of the bones in model units: a note's spot in the rest pose = restMat(bone) * (its offset in that bone)
   wrap.updateMatrixWorld(true);
   const wrapInv = wrap.matrixWorld.clone().invert(), restMat = new Map();
   for (const b of bones) restMat.set(b.name, wrapInv.clone().multiply(b.matrixWorld));
 
   const head = bones.find((b) => /head/i.test(b.name) && !/(top|end|nub)/i.test(b.name));
   Object.assign(p, {
-    ready: true, scene, wrap, model, rest, meshes, skinned, bones, mixer, clips: clipInfo, skelHelper, joints, marks,
+    ready: true, scene, wrap, model, rest, meshes, skinned, bones, mixer, clips: clipInfo, together, skelHelper, joints, marks,
     restPos, restMat, heightUnits: h, headY: head ? head.getWorldPosition(new T.Vector3()).y : null,
     stats: { verts, faces, bones: bones.length, textures: [...textures.values()] },
     measurements: [], pending: null,
@@ -4548,7 +4667,7 @@ function restPose(p) {
   p.model.traverse((o) => { if (o.morphTargetInfluences) o.morphTargetInfluences.fill(0); });
 }
 
-// ---------- look: lighting, wireframe, x-ray, weights ----------
+// ---------- look: shading, x-ray, weights ----------
 function heatColors(p, boneName) {
   for (const m of p.skinned) {
     const g = m.geometry, si = g.attributes.skinIndex, sw = g.attributes.skinWeight;
@@ -4565,7 +4684,11 @@ function heatColors(p, boneName) {
     m.userData.heatColor = new T.BufferAttribute(col, 3);
   }
 }
-
+function setShade(mode) {                  // Blender's four viewport shading modes
+  S.shade = mode; S.wire = mode === 'wire';
+  S.light = { wire: 'matte', solid: 'matte', material: 'normal', unlit: 'unlit' }[mode];
+  applyLookAll(); refreshButtons();
+}
 function applyLook(p) {
   if (!p.ready) return;
   const heat = S.heat !== '';
@@ -4590,42 +4713,47 @@ function applyLook(p) {
   p.scene.environment = S.light === 'normal' ? envTex : null;
   if (p.skelHelper) { p.skelHelper.visible = S.skel || S.xray; p.joints.visible = S.skel || S.xray; }
 }
-function applyLookAll() { panels.forEach(applyLook); renderInfo(); }
+function applyLookAll() { panels.forEach(applyLook); renderSide(); }
 
-// ---------- animation: one Action name, one clock ----------
-// The same Action in every panel. "Walk" and "walk" are the same Action (exact name first).
+// ---------- animation: one Action name (or all together), one clock ----------
 const same = (a, b) => a.toLowerCase() === b.toLowerCase();
 function actionNames() {
   const names = [];
   for (const p of panels) if (p.ready) for (const c of p.clips) if (!names.some((x) => same(x, c.name))) names.push(c.name);
   return names;
 }
+const anyTogether = () => panels.some((p) => p.ready && p.together);
 function clipFor(p, name) { return p.clips.find((c) => c.name === name) || p.clips.find((c) => same(c.name, name)); }
-function current(p) { return p.ready && S.action ? clipFor(p, S.action) : null; }
-// The clock runs as long as the longest Action, or the longest video next to the models (a reference video plays
-// to its end; a shorter Action loops inside it).
+function currents(p) {                       // the clips that play in this panel now
+  if (!p.ready || !S.action) return [];
+  if (S.action === ALL) return p.clips;
+  const c = clipFor(p, S.action); return c ? [c] : [];
+}
+const actionLabel = (a) => a === ALL ? 'All animations together' : a;
 function duration() {
   let d = 0;
-  for (const p of panels) { const c = current(p); if (c) d = Math.max(d, c.clip.duration); }
+  for (const p of panels) for (const c of currents(p)) d = Math.max(d, c.clip.duration);
   if (d > 0) for (const p of panels) if (p.video && p.video.duration) d = Math.max(d, p.video.duration);
   return d;
 }
-function fps() { for (const p of panels) { const c = current(p); if (c) return c.fps; } return 30; }
+function fps() { for (const p of panels) { const c = currents(p)[0]; if (c) return c.fps; } return 30; }
 
+// Switching keeps the play state: playing -> the new Action plays, paused -> it stays paused (at frame 0).
 function setAction(name) {
   S.action = name; S.time = 0;
   for (const p of panels) {
     if (!p.ready) continue;
     p.mixer.stopAllAction(); restPose(p);
-    const c = current(p);
-    if (c) { const a = p.mixer.clipAction(c.clip); a.reset(); a.setLoop(T.LoopRepeat, Infinity); a.play(); }
-    if (p.kind === 'model') status(p, name && !c ? `no Action "${name}"` : '');
+    const cs = currents(p);
+    for (const c of cs) { const a = p.mixer.clipAction(c.clip); a.reset(); a.setLoop(T.LoopRepeat, Infinity); a.play(); }
+    if (p.kind === 'model') status(p, name && !cs.length ? `no Action "${actionLabel(name)}"` : '');
   }
-  pose(); renderActions(); renderInfo();
+  pose(); renderActions(); renderSide(); renderTrack(); refreshButtons();
 }
 function pose() {
+  const D = duration();
   for (const p of panels) {
-    if (p.ready) { const c = current(p); if (c) p.mixer.setTime(c.clip.duration > 0 ? S.time % c.clip.duration : 0); }
+    if (p.ready && currents(p).length) p.mixer.setTime(D > 0 ? S.time % D : 0);
     if (p.video) syncVideo(p);
   }
 }
@@ -4637,30 +4765,35 @@ function syncVideo(p) {
   if (S.playing && S.action) { if (v.paused) v.play().catch(() => {}); if (Math.abs(v.currentTime - want) > 0.2) v.currentTime = want; }
   else { if (!v.paused) v.pause(); if (Math.abs(v.currentTime - want) > 0.02) v.currentTime = want; }
 }
-
 function renderActions() {
-  const box = $('#actions'); box.innerHTML = '';
-  const add = (label, name, title) => {
-    const b = document.createElement('button'); b.textContent = label; b.title = title || label;
-    if (S.action === name) b.classList.add('on');
-    b.onclick = () => setAction(name); box.appendChild(b);
-  };
-  add('Rest pose', null, 'The pose in the file, no Action');
+  const sel = $('#actsel'), opts = [['', 'Rest pose']];
+  const models = panels.filter((p) => p.ready).length;
+  if (anyTogether()) opts.push([ALL, 'All animations together']);
   for (const name of actionNames()) {
     const have = panels.filter((p) => p.ready && clipFor(p, name)).length;
-    const models = panels.filter((p) => p.ready).length;
-    add(models > 1 && have < models ? `${name} (${have}/${models})` : name, name);
+    opts.push([name, models > 1 && have < models ? `${name} (${have}/${models})` : name]);
   }
+  sel.innerHTML = opts.map(([v, l]) => `<option value="${esc(v)}">${esc(l)}</option>`).join('');
+  sel.value = S.action || '';
+  const t = panels.find((p) => p.ready && p.together);
+  const chip = $('#chip');
+  if (t && S.action !== ALL) { chip.textContent = `⚠ this file has ${t.clips.length} animations that move different things: choose "All animations together"`; chip.title = chip.textContent; }
+  else if (t) { chip.textContent = `${t.clips.length} animations play together`; chip.title = t.clips.map((c) => c.name).join(', '); chip.style.color = 'var(--muted)'; }
+  else chip.textContent = '';
+  if (!t || S.action !== ALL) chip.style.color = '';
 }
 
 // ---------- camera presets ----------
 function headY() { for (const p of panels) if (p.ready && p.headY != null) return p.headY; return 0.9; }
-// Models are normalized to height 1 with the feet at 0, so one camera fits all panels.
-// The distance fits the wanted height AND width into the cell (cells can be tall and narrow).
+const PRESETS = {
+  front: ['Front', '1'], side: ['Side (right)', '3'], back: ['Back', 'Ctrl 1'], left: ['Side (left)', 'Ctrl 3'], top: ['Top', '7'],
+  upper: ['Upper body', '4'], face: ['Face', '5'],
+};
 function preset(name) {
   const hy = headY();
   const [ty, h, w, dir] = {
     front: [0.5, 1.12, 1.05, [0, 0.02, 1]], side: [0.5, 1.12, 1.05, [1, 0.02, 0]], back: [0.5, 1.12, 1.05, [0, 0.02, -1]],
+    left: [0.5, 1.12, 1.05, [-1, 0.02, 0]], top: [0.5, 0.9, 0.9, [0, 1, 0.001]],
     upper: [hy - 0.17, 0.52, 0.6, [0, 0.04, 1]], face: [hy, 0.24, 0.24, [0, 0.02, 1]],
   }[name];
   const cell = (panels.find((p) => p.kind === 'model') || panels[0]).cell.getBoundingClientRect();
@@ -4671,6 +4804,82 @@ function preset(name) {
   S.view = name;
 }
 preset('front');
+
+// ---------- navigation gizmo: the world axes as seen by the camera; click an axis for that view ----------
+const giz = $('#gizmo');
+const AX = [['X', [1, 0, 0], '#ff3352', 'side'], ['Y', [0, 1, 0], '#8bdc00', 'top'], ['Z', [0, 0, 1], '#2890ff', 'front'],
+            ['-X', [-1, 0, 0], '#ff3352', 'left'], ['-Y', [0, -1, 0], '#8bdc00', null], ['-Z', [0, 0, -1], '#2890ff', 'back']];
+function drawGizmo() {
+  const q = camera.quaternion.clone().invert(), items = [];
+  for (const [lab, d, col, view] of AX) {
+    const v = new T.Vector3(...d).applyQuaternion(q);
+    items.push({ lab, col, view, x: v.x * 28, y: -v.y * 28, z: v.z, neg: lab[0] === '-' });
+  }
+  items.sort((a, b) => a.z - b.z);
+  let s = '';
+  for (const it of items) {
+    if (!it.neg) s += `<line x1="0" y1="0" x2="${it.x.toFixed(1)}" y2="${it.y.toFixed(1)}" stroke="${it.col}" stroke-width="2"/>`;
+    const r = it.neg ? 6 : 8;
+    s += `<circle class="ax" data-view="${it.view || ''}" cx="${it.x.toFixed(1)}" cy="${it.y.toFixed(1)}" r="${r}" fill="${it.col}" fill-opacity="${it.neg ? 0.45 : 1}" stroke="${it.neg ? it.col : 'none'}"><title>${it.view ? PRESETS[it.view][0] + ' view' : ''}</title></circle>`;
+    if (!it.neg) s += `<text x="${it.x.toFixed(1)}" y="${(it.y + 3).toFixed(1)}" text-anchor="middle">${it.lab}</text>`;
+  }
+  if (giz.dataset.s !== s) { giz.innerHTML = s; giz.dataset.s = s; }
+}
+giz.addEventListener('pointerdown', (e) => { e.stopPropagation(); const v = e.target.dataset && e.target.dataset.view; if (v) preset(v); });
+
+// ---------- menus: View, Overlays ----------
+function openMenu(menu, btn) {
+  const was = menu.classList.contains('open');
+  document.querySelectorAll('.menu').forEach((m) => m.classList.remove('open'));
+  if (was) return;
+  const r = btn.getBoundingClientRect(); menu.classList.add('open');
+  menu.style.top = r.bottom + 3 + 'px';
+  menu.style.left = Math.min(window.innerWidth - menu.offsetWidth - 6, r.left) + 'px';
+}
+document.addEventListener('pointerdown', (e) => { if (!e.target.closest('.menu') && !e.target.closest('.menu-btn')) document.querySelectorAll('.menu').forEach((m) => m.classList.remove('open')); });
+function buildViewMenu() {
+  const m = $('#viewMenu');
+  m.innerHTML = Object.entries(PRESETS).map(([k, [l, key]]) => `<div class="it" data-v="${k}"><span>${l}</span><span class="k">${key}</span></div>`).join('')
+    + '<hr><div class="it" data-v="spin"><span>Spin</span><span class="k"></span></div>';
+  m.querySelectorAll('.it').forEach((it) => it.onclick = () => { m.classList.remove('open'); if (it.dataset.v === 'spin') toggleSpin(); else preset(it.dataset.v); });
+}
+function buildOvMenu() {
+  const m = $('#ovMenu');
+  m.innerHTML = `<div class="it chk ${S.skel ? 'on' : ''}" data-o="skel"><span>Skeleton</span><span class="k">S</span></div>
+    <div class="row2"><span class="small" style="color:#9a9a9a">Weights</span><select id="weights" title="Skin weights of one bone: blue 0 → red 1"></select></div>
+    <hr><div class="it chk ${!S.dark ? 'on' : ''}" data-o="bg"><span>Light background</span><span class="k"></span></div>`;
+  m.querySelectorAll('.it').forEach((it) => it.onclick = () => {
+    if (it.dataset.o === 'skel') { S.skel = !S.skel; applyLookAll(); }
+    if (it.dataset.o === 'bg') S.dark = !S.dark;
+    refreshButtons(); buildOvMenu();
+  });
+  fillBones();
+  $('#weights').onchange = (e) => { S.heat = e.target.value; applyLookAll(); colorJoints(); };
+}
+
+// ---------- tools ----------
+function setTool(t) {
+  if (S.tool === 'paint' && t !== 'paint' && paint) finishPaint(false);
+  S.tool = t; S.measure = t === 'measure'; S.note = t === 'note';
+  controls.mouseButtons.LEFT = t === 'pan' ? MOUSE.PAN : t === 'paint' ? null : MOUSE.ROTATE;
+  controls.mouseButtons.RIGHT = MOUSE.PAN;
+  $('#brush').style.display = 'none';
+  refreshButtons(); toolHint();
+}
+function toolHint() {
+  const h = $('#toolhint');
+  if (S.tool === 'paint') {
+    const cnt = paint ? paint.count() : 0;
+    h.innerHTML = `<b>Paint</b> ${paint && paint.pin ? '(repaint “' + esc(paint.pin.note) + '”)' : ''} · <span>${fmtNum(cnt)} vertices</span> · brush ${S.brush}px <span class="hint">[ ]</span> · <span class="hint">hold ⌥ to erase · right-drag orbits · ⌘Z undo</span>
+      <button id="ph-done">Done ⏎</button><button id="ph-cancel">Cancel</button>`;
+    $('#ph-done').onclick = () => finishPaint(true); $('#ph-cancel').onclick = () => finishPaint(false);
+    h.classList.add('show');
+  } else if (S.range != null) {
+    h.innerHTML = `<b>Range note</b> from frame ${S.range} · go to the end frame and press R (or the button) again · Esc cancels`;
+    h.classList.add('show');
+  } else h.classList.remove('show');
+}
+document.querySelectorAll('[data-tool]').forEach((b) => b.onclick = () => setTool(b.dataset.tool));
 
 // ---------- picking: joints (hover / click) and measuring ----------
 const tip = $('#tip');
@@ -4692,31 +4901,34 @@ function nearestJoint(p, r, x, y) {
   }
   return best;
 }
+const brushEl = $('#brush');
+function showBrush(x, y, erase) {
+  brushEl.style.display = 'block'; brushEl.classList.toggle('erase', !!erase);
+  Object.assign(brushEl.style, { width: S.brush * 2 + 'px', height: S.brush * 2 + 'px', left: x - S.brush + 'px', top: y - S.brush + 'px' });
+}
 grid.addEventListener('pointermove', (e) => {
   const [p, r] = cellAt(e.clientX, e.clientY);
   if (p && p.kind === 'model') lastPanel = p;
+  if (S.tool === 'paint') {
+    if (p && p.kind === 'model') showBrush(e.clientX, e.clientY, e.altKey); else brushEl.style.display = 'none';
+    if (paintDown && (e.buttons & 1)) paintAt(e.clientX, e.clientY, e.altKey);
+    tip.style.display = 'none'; return;
+  }
   const b = nearestJoint(p, r, e.clientX, e.clientY);
   if (b) { tip.textContent = b.name; tip.style.left = e.clientX + 12 + 'px'; tip.style.top = e.clientY + 10 + 'px'; tip.style.display = 'block'; }
   else tip.style.display = 'none';
 });
-grid.addEventListener('pointerleave', () => { tip.style.display = 'none'; });
-let down = null;
-const selrect = $('#selrect');
-grid.addEventListener('pointerdown', (e) => { down = [e.clientX, e.clientY]; if (editing) commitEdit(); });
-grid.addEventListener('pointermove', (e) => {
-  if (!S.note || !down || !(e.buttons & 1)) return;      // Note mode: a drag draws the area box
-  const sr = stage.getBoundingClientRect();
-  const x0 = Math.min(down[0], e.clientX), y0 = Math.min(down[1], e.clientY);
-  Object.assign(selrect.style, { display: 'block', left: x0 - sr.left + 'px', top: y0 - sr.top + 'px',
-    width: Math.abs(e.clientX - down[0]) + 'px', height: Math.abs(e.clientY - down[1]) + 'px' });
+grid.addEventListener('pointerleave', () => { tip.style.display = 'none'; brushEl.style.display = 'none'; });
+let down = null, paintDown = false;
+grid.addEventListener('pointerdown', (e) => {
+  down = [e.clientX, e.clientY]; if (editing) commitEdit();
+  if (S.tool === 'paint' && e.button === 0) {
+    const [p, r] = cellAt(e.clientX, e.clientY);
+    if (p && p.ready && p.kind === 'model') { paintDown = true; strokeStart(p, r); paintAt(e.clientX, e.clientY, e.altKey); }
+  }
 });
 grid.addEventListener('pointerup', (e) => {
-  selrect.style.display = 'none';
-  if (S.note && down && Math.hypot(e.clientX - down[0], e.clientY - down[1]) > 4) {
-    const [p, r] = cellAt(down[0], down[1]);
-    if (p && p.ready && p.kind === 'model') areaSelect(p, r, down[0], down[1], e.clientX, e.clientY);
-    down = null; return;
-  }
+  if (paintDown) { paintDown = false; strokeEnd(); down = null; return; }
   if (!down || Math.hypot(e.clientX - down[0], e.clientY - down[1]) > 4) return;    // a drag orbits, a click picks
   const [p, r] = cellAt(e.clientX, e.clientY);
   if (!p) return;
@@ -4727,9 +4939,9 @@ grid.addEventListener('pointerup', (e) => {
 });
 function togglePick(name) {
   if (S.picked.has(name)) S.picked.delete(name); else S.picked.add(name);
-  if (S.heat !== '' && S.picked.has(name)) { S.heat = name; $('#weights').value = name; applyLookAll(); }
-  colorJoints(); renderInfo();
-  if (!$('#side').classList.contains('open')) toggleInfo(true);
+  if (S.heat !== '' && S.picked.has(name)) { S.heat = name; const w = $('#weights'); if (w) w.value = name; applyLookAll(); }
+  colorJoints();
+  toggleSide(true, 'info');
 }
 function colorJoints() {
   for (const p of panels) {
@@ -4761,7 +4973,7 @@ function measureClick(p, r, x, y) {
   const mm = { a, b: local, d, pct: d / p.heightUnits * 100, objs: [p.pending.dot, dot(p, local), line], label };
   label.textContent = `${d.toFixed(3)} · ${mm.pct.toFixed(1)}%`;
   p.measurements.push(mm); p.pending = null;
-  renderInfo();
+  renderSide();
 }
 function dot(p, v) {
   const g = new T.BufferGeometry().setFromPoints([v]);
@@ -4771,11 +4983,174 @@ function dot(p, v) {
 function clearMeasure() {
   for (const p of panels) {
     if (!p.ready) continue;
-    for (const o of [...p.marks.children]) { p.marks.remove(o); o.geometry.dispose(); }
-    for (const m of p.measurements) m.label.remove();
+    for (const m of p.measurements) { for (const o of m.objs) { p.marks.remove(o); o.geometry.dispose(); } m.label.remove(); }
+    if (p.pending) { p.marks.remove(p.pending.dot); p.pending.dot.geometry.dispose(); }
     p.measurements = []; p.pending = null;
   }
-  renderInfo();
+  renderSide();
+}
+
+// ---------- the visible surface: one GPU depth image of a panel, then vertices are tested against it ----------
+// A vertex counts when it is at most 1.5 % of the model height behind the visible surface and faces the camera.
+// No rays: one render and one pass over the posed vertices, fast also for big meshes.
+function visibleVertices(p, r) {
+  useCam(r);
+  const W = Math.max(1, Math.round(r.width)), H = Math.max(1, Math.round(r.height));
+  const rt = new T.WebGLRenderTarget(W, H, { type: T.FloatType });
+  const hide = [p.marks, p.joints, p.skelHelper, paint && paint.points].filter(Boolean), was = hide.map((o) => o.visible);
+  hide.forEach((o) => { o.visible = false; });
+  const oldOverride = p.scene.overrideMaterial, oldBg = p.scene.background;
+  p.scene.overrideMaterial = depthMat; p.scene.background = null;
+  renderer.setRenderTarget(rt); renderer.setScissorTest(false); renderer.setViewport(0, 0, W, H);
+  renderer.setClearColor(0x000000, 1); renderer.clear(); renderer.render(p.scene, camera);
+  const depth = new Float32Array(W * H * 4);
+  renderer.readRenderTargetPixels(rt, 0, 0, W, H, depth);
+  renderer.setRenderTarget(null); renderer.setScissorTest(true);
+  p.scene.overrideMaterial = oldOverride; p.scene.background = oldBg; hide.forEach((o, i) => { o.visible = was[i]; }); rt.dispose();
+  const lin = (z) => { const nd = z * 2 - 1; return 2 * camera.near * camera.far / (camera.far + camera.near - nd * (camera.far - camera.near)); };
+  const margin = 0.015 * p.heightUnits * p.wrap.getWorldScale(new T.Vector3()).y;
+  const camPos = camera.getWorldPosition(new T.Vector3()), v = new T.Vector3(), sp = new T.Vector3(), nv = new T.Vector3(), toCam = new T.Vector3();
+  const out = [];                          // per mesh: {m, sx, sy (Float32Array), vis (Uint8Array), world (Float32Array)}
+  for (const m of p.meshes) {
+    const g = m.geometry, pos = g.attributes.position, nor = g.attributes.normal, si = g.attributes.skinIndex, sw = g.attributes.skinWeight;
+    m.updateMatrixWorld();
+    const nm = (M) => new T.Matrix3().getNormalMatrix(M);
+    const meshN = nm(m.matrixWorld);
+    const boneN = m.isSkinnedMesh ? m.skeleton.bones.map((b, j) => nm(new T.Matrix4().multiplyMatrices(m.matrixWorld, m.bindMatrixInverse)
+      .multiply(b.matrixWorld).multiply(m.skeleton.boneInverses[j]).multiply(m.bindMatrix))) : null;
+    const N = pos.count, sx = new Float32Array(N), sy = new Float32Array(N), vis = new Uint8Array(N), world = new Float32Array(N * 3), main = new Int16Array(N).fill(-1);
+    for (let k = 0; k < N; k++) {
+      m.getVertexPosition(k, v); v.applyMatrix4(m.matrixWorld);
+      world[k * 3] = v.x; world[k * 3 + 1] = v.y; world[k * 3 + 2] = v.z;
+      sp.copy(v).project(camera);
+      const x = (sp.x + 1) / 2 * r.width, y = (1 - sp.y) / 2 * r.height; sx[k] = x; sy[k] = y;
+      if (x < 0 || y < 0 || x >= W || y >= H || sp.z > 1) continue;
+      let bj = -1;
+      if (m.isSkinnedMesh && si) { let bw = 0; for (let c = 0; c < 4; c++) { const w = sw.getComponent(k, c); if (w > bw) { bw = w; bj = si.getComponent(k, c); } } }
+      main[k] = bj;
+      if (nor) { nv.fromBufferAttribute(nor, k).applyMatrix3(bj >= 0 ? boneN[bj] : meshN); if (nv.dot(toCam.subVectors(camPos, v)) <= 0) continue; }
+      const px = Math.min(W - 1, Math.max(0, Math.floor(x))), py = Math.min(H - 1, Math.max(0, H - 1 - Math.floor(y)));
+      const surf = 1 - depth[(py * W + px) * 4];
+      if (lin(sp.z * 0.5 + 0.5) - lin(surf) <= margin) vis[k] = 1;
+    }
+    out.push({ m, sx, sy, vis, world, main });
+  }
+  return out;
+}
+
+// ---------- paint marks: a brush selects visible vertices; Alt erases; Done makes an area note ----------
+let paint = null;                          // {p, sel: Map(meshName -> Set), points, pin, strokes}
+function paintSession(p, preset) {
+  const sel = new Map();
+  if (preset) for (const [name, ids] of Object.entries(preset)) sel.set(name, new Set(ids));
+  const g = new T.BufferGeometry().setAttribute('position', new T.BufferAttribute(new Float32Array(3), 3));
+  const points = new T.Points(g, new T.PointsMaterial({ color: 0xff9f0a, size: 3.5, sizeAttenuation: false, depthTest: false, transparent: true, opacity: .8 }));
+  points.renderOrder = 1003; points.frustumCulled = false; p.marks.add(points);
+  paint = { p, sel, points, pin: null, vis: null, before: null, count() { let c = 0; for (const s of this.sel.values()) c += s.size; return c; } };
+  return paint;
+}
+function strokeStart(p, r) {
+  if (!paint || paint.p !== p) { if (paint) finishPaint(false); paintSession(p); }
+  if (S.playing) { S.playing = false; refreshButtons(); }
+  paint.r = r; paint.vis = visibleVertices(p, r);
+  paint.before = new Map([...paint.sel].map(([k, s]) => [k, new Set(s)]));
+}
+function paintAt(x, y, erase) {
+  if (!paint || !paint.vis) return;
+  const r = paint.r, cx = x - r.left, cy = y - r.top, rad2 = S.brush * S.brush;
+  let changed = false;
+  for (const e of paint.vis) {
+    const name = e.m.userData.hpName; let set = paint.sel.get(name);
+    if (!set) { set = new Set(); paint.sel.set(name, set); }
+    for (let k = 0; k < e.vis.length; k++) {
+      if (!e.vis[k]) continue;
+      const dx = e.sx[k] - cx, dy = e.sy[k] - cy;
+      if (dx * dx + dy * dy > rad2) continue;
+      if (erase) { if (set.delete(k)) changed = true; } else if (!set.has(k)) { set.add(k); changed = true; }
+    }
+  }
+  if (changed) { paintPoints(); toolHint(); }
+}
+function strokeEnd() {
+  if (!paint || !paint.before) return;
+  const before = paint.before, after = new Map([...paint.sel].map(([k, s]) => [k, new Set(s)])), ses = paint;
+  paint.before = null;
+  undoStack.push({ undo() { if (paint === ses) { ses.sel = new Map([...before].map(([k, s]) => [k, new Set(s)])); paintPoints(); toolHint(); } },
+                   redo() { if (paint === ses) { ses.sel = new Map([...after].map(([k, s]) => [k, new Set(s)])); paintPoints(); toolHint(); } } });
+  redoStack.length = 0;
+}
+function paintPoints() {                   // show the painted vertices in their current pose
+  const p = paint.p, list = [];
+  const v = new T.Vector3();
+  for (const m of p.meshes) {
+    const set = paint.sel.get(m.userData.hpName); if (!set || !set.size) continue;
+    m.updateMatrixWorld();
+    for (const k of set) { m.getVertexPosition(k, v); v.applyMatrix4(m.matrixWorld); p.wrap.worldToLocal(v); list.push(v.x, v.y, v.z); }
+  }
+  const g = paint.points.geometry;
+  g.setAttribute('position', new T.BufferAttribute(new Float32Array(list.length ? list : [0, 0, 0]), 3));
+  paint.points.visible = list.length > 0;
+}
+function finishPaint(keep) {
+  if (!paint) return;
+  const ses = paint; paint = null;
+  ses.p.marks.remove(ses.points); ses.points.geometry.dispose();
+  const entries = [];
+  for (const m of ses.p.meshes) { const s = ses.sel.get(m.userData.hpName); if (s) for (const k of s) entries.push([m, k]); }
+  toolHint();
+  if (!keep || !entries.length) return;
+  const data = regionData(ses.p, entries);
+  if (ses.pin) {                          // repaint of an existing note: same id and name, new area
+    const pin = ses.pin, old = { samples: pin.samples, verts: pin.verts, point: pin.point, rest: pin.rest, size: pin.size, bone: pin.bone };
+    doAct({ redo() { Object.assign(pin, data); rebuildDot(pin); renderPin(pin); sendPins(); renderSide(); },
+            undo() { Object.assign(pin, old); rebuildDot(pin); renderPin(pin); sendPins(); renderSide(); } });
+    return;
+  }
+  const r = ses.p.cell.getBoundingClientRect();
+  const pin = { id: String(++pinSeq), uid: uuid(), key: ses.p.key, action: S.action, frame: frameNow(), note: '', p: ses.p, fresh: true, ...data };
+  rebuildDot(pin);
+  const c = new T.Vector3(...pin.point); ses.p.wrap.localToWorld(c); useCam(r); c.project(camera);
+  addPin(pin, (c.x + 1) / 2 * r.width, (1 - c.y) / 2 * r.height);
+}
+// an area note from a list of [mesh, vertexIndex]: its vertices, the bone that moves most of it, centers and size
+function regionData(p, entries) {
+  const v = new T.Vector3(), samples = [], count = new Map(), verts = {};
+  for (const [m, k] of entries) (verts[m.userData.hpName] ||= []).push(k);
+  const step = Math.max(1, entries.length / 1500);
+  for (let i = 0; i < entries.length; i += step) {
+    const [m, k] = entries[Math.floor(i)];
+    m.updateMatrixWorld(); m.getVertexPosition(k, v); v.applyMatrix4(m.matrixWorld);
+    let bone = null;
+    const g = m.geometry, si = g.attributes.skinIndex, sw = g.attributes.skinWeight;
+    if (m.isSkinnedMesh && si) { let bw = 0, bj = -1; for (let c = 0; c < 4; c++) { const w = sw.getComponent(k, c); if (w > bw) { bw = w; bj = si.getComponent(k, c); } } bone = bj >= 0 ? m.skeleton.bones[bj] : null; }
+    if (!bone) bone = hitBone(p, { object: {}, point: v.clone() });
+    const smp = { bone, offset: bone ? bone.worldToLocal(v.clone()) : p.wrap.worldToLocal(v.clone()), local: p.wrap.worldToLocal(v.clone()) };
+    smp.rest = bone ? restPoint(p, bone, smp.offset) : null;
+    samples.push(smp); if (bone) count.set(bone.name, (count.get(bone.name) || 0) + 1);
+  }
+  const main = [...count.entries()].sort((a, b) => b[1] - a[1])[0];
+  const box = (pts) => { const b = new T.Box3(); pts.forEach((q) => b.expandByPoint(new T.Vector3(...q))); return b; };
+  const rd = (q) => [q.x, q.y, q.z].map((a) => +a.toFixed(3));
+  const now = box(samples.map((q) => [q.local.x, q.local.y, q.local.z]));
+  const restPts = samples.filter((q) => q.rest).map((q) => q.rest);
+  const rb = restPts.length ? box(restPts) : now;
+  return { bone: main ? main[0] : null, point: rd(now.getCenter(new T.Vector3())), rest: rd(rb.getCenter(new T.Vector3())),
+           size: rd(rb.getSize(new T.Vector3())), samples, verts, boneObj: null, offset: null };
+}
+function rebuildDot(pin) {
+  if (pin.dot) { pin.p.marks.remove(pin.dot); pin.dot.geometry.dispose(); }
+  const color = PALETTE[(+pin.id - 1) % PALETTE.length];
+  if (pin.samples) {
+    const g = new T.BufferGeometry().setAttribute('position', new T.BufferAttribute(new Float32Array(pin.samples.length * 3), 3));
+    pin.dot = new T.Points(g, new T.PointsMaterial({ color, size: 3, sizeAttenuation: false, depthTest: false, transparent: true, opacity: .6 }));
+  } else {
+    pin.dot = new T.Points(new T.BufferGeometry().setFromPoints([new T.Vector3()]), new T.PointsMaterial({ color, size: 11, sizeAttenuation: false, depthTest: false, transparent: true }));
+  }
+  pin.dot.renderOrder = 1002; pin.dot.frustumCulled = false; pin.p.marks.add(pin.dot);
+}
+function repaint(pin) {                    // continue painting an existing area note
+  closeEdit(); setTool('paint');
+  paintSession(pin.p, pin.verts || {}); paint.pin = pin; paintPoints(); toolHint();
 }
 
 // ---------- notes (pins) ----------
@@ -4808,123 +5183,72 @@ function noteClick(p, r, x, y) {
   if (!hit) return;
   const bone = hitBone(p, hit);
   const local = p.wrap.worldToLocal(hit.point.clone());
-  const pin = { id: String(++pinSeq), key: p.key, action: S.action, frame: frameNow(), bone: bone ? bone.name : null,
+  const pin = { id: String(++pinSeq), uid: uuid(), key: p.key, action: S.action, frame: frameNow(), bone: bone ? bone.name : null,
     point: [local.x, local.y, local.z].map((v) => +v.toFixed(3)), note: '', p, boneObj: bone,
     offset: bone ? bone.worldToLocal(hit.point.clone()) : local.clone(), fresh: true };
   pin.rest = bone ? restPoint(p, bone, pin.offset) : pin.point;
-  const g = new T.BufferGeometry().setFromPoints([new T.Vector3()]);
-  pin.dot = new T.Points(g, new T.PointsMaterial({ color: 0x00beff, size: 11, sizeAttenuation: false, depthTest: false, transparent: true }));
-  pin.dot.renderOrder = 1002; p.marks.add(pin.dot);
+  rebuildDot(pin);
   addPin(pin, x - r.left, y - r.top);
 }
-// an area: the vertices whose screen position is inside the box and that lie on the visible surface (a depth image
-// of the box from the GPU; a vertex counts when it is at most 1.5 % of the height behind it) and face the camera.
-// No rays: one render and one pass over the posed vertices, fast also for big meshes (rays froze the page).
-// Each sample is tied to the bone that moves it most.
-function areaSelect(p, r, x0, y0, x1, y1) {
-  useCam(r);
-  const ax = Math.min(x0, x1) - r.left, bx = Math.max(x0, x1) - r.left, ay = Math.min(y0, y1) - r.top, by = Math.max(y0, y1) - r.top;
-  const camPos = camera.getWorldPosition(new T.Vector3()), v = new T.Vector3(), sp = new T.Vector3();
-  // the depth of the visible surface inside the box, from the GPU (float target, depth as 1 - z in red)
-  const W = Math.max(1, Math.round(r.width)), H = Math.max(1, Math.round(r.height));
-  const bxi = Math.max(0, Math.floor(ax)), byi = Math.max(0, Math.floor(ay));
-  const bw = Math.max(1, Math.min(W, Math.ceil(bx)) - bxi), bh = Math.max(1, Math.min(H, Math.ceil(by)) - byi);
-  const rt = new T.WebGLRenderTarget(W, H, { type: T.FloatType });
-  const hide = [p.marks, p.joints, p.skelHelper].filter(Boolean), was = hide.map((o) => o.visible);
-  hide.forEach((o) => { o.visible = false; });
-  const oldOverride = p.scene.overrideMaterial, oldBg = p.scene.background;
-  p.scene.overrideMaterial = depthMat; p.scene.background = null;
-  renderer.setRenderTarget(rt); renderer.setScissorTest(false); renderer.setViewport(0, 0, W, H);
-  renderer.setClearColor(0x000000, 1); renderer.clear(); renderer.render(p.scene, camera);
-  const depth = new Float32Array(bw * bh * 4);
-  renderer.readRenderTargetPixels(rt, bxi, H - byi - bh, bw, bh, depth);
-  renderer.setRenderTarget(null); renderer.setScissorTest(true);
-  p.scene.overrideMaterial = oldOverride; p.scene.background = oldBg; hide.forEach((o, i) => { o.visible = was[i]; }); rt.dispose();
-  const lin = (z) => { const nd = z * 2 - 1; return 2 * camera.near * camera.far / (camera.far + camera.near - nd * (camera.far - camera.near)); };
-  const cand = [];
-  const n = new T.Vector3(), toCam = new T.Vector3();
-  p.meshes.forEach((m, mi) => { if (!m.userData.hpName) m.userData.hpName = m.name || 'mesh' + mi; });
-  for (const m of p.meshes) {
-    const g = m.geometry, pos = g.attributes.position, nor = g.attributes.normal, si = g.attributes.skinIndex, sw = g.attributes.skinWeight;
-    m.updateMatrixWorld();
-    // the normal of a vertex in this pose: rotate it with its main bone (skinned) or with the mesh
-    const nm = (M) => new T.Matrix3().getNormalMatrix(M);
-    const meshN = nm(m.matrixWorld);
-    const boneN = m.isSkinnedMesh ? m.skeleton.bones.map((b, j) => nm(new T.Matrix4().multiplyMatrices(m.matrixWorld, m.bindMatrixInverse)
-      .multiply(b.matrixWorld).multiply(m.skeleton.boneInverses[j]).multiply(m.bindMatrix))) : null;
-    for (let k = 0; k < pos.count; k++) {
-      m.getVertexPosition(k, v);                 // posed (skinning applied for a skinned mesh)
-      v.applyMatrix4(m.matrixWorld);
-      sp.copy(v).project(camera);
-      const sx = (sp.x + 1) / 2 * r.width, sy = (1 - sp.y) / 2 * r.height;
-      if (sx < ax || sx > bx || sy < ay || sy > by || sp.z > 1) continue;
-      let bone = null, bj = -1;
-      if (m.isSkinnedMesh && si) { let bw = 0; for (let c = 0; c < 4; c++) { const w = sw.getComponent(k, c); if (w > bw) { bw = w; bj = si.getComponent(k, c); } } bone = bj >= 0 ? m.skeleton.bones[bj] : null; }
-      if (nor) {                               // only the side that faces the camera
-        n.fromBufferAttribute(nor, k).applyMatrix3(bj >= 0 ? boneN[bj] : meshN);
-        if (n.dot(toCam.subVectors(camPos, v)) <= 0) continue;
-      }
-      const px = Math.min(bw - 1, Math.max(0, Math.floor(sx) - bxi)), py = Math.min(bh - 1, Math.max(0, (bh - 1) - (Math.floor(sy) - byi)));
-      const surf = 1 - depth[(py * bw + px) * 4];             // visible surface depth (0..1) at this pixel
-      const d = lin(sp.z * 0.5 + 0.5) - lin(surf);           // how far behind the visible surface
-      cand.push({ d, w: v.clone(), bone, mesh: m.userData.hpName, k });
-    }
-  }
-  const margin = 0.015 * p.heightUnits * p.wrap.getWorldScale(new T.Vector3()).y;   // 1.5 % of the model height
-  let kept = cand.filter((c) => c.d <= margin);
-  if (!kept.length) return;
-  const verts = {};                        // every kept vertex, by mesh (for landmarks: which part of the mesh this is)
-  for (const c of kept) (verts[c.mesh] ||= []).push(c.k);
-  if (kept.length > 600) { const step = kept.length / 600; kept = Array.from({ length: 600 }, (_, i) => kept[Math.floor(i * step)]); }
-  const samples = [], count = new Map();
-  for (const c of kept) {
-    const bone = c.bone || hitBone(p, { object: {}, point: c.w });
-    const smp = { bone, offset: bone ? bone.worldToLocal(c.w.clone()) : p.wrap.worldToLocal(c.w.clone()), local: p.wrap.worldToLocal(c.w.clone()) };
-    smp.rest = bone ? restPoint(p, bone, smp.offset) : null;
-    samples.push(smp); if (bone) count.set(bone.name, (count.get(bone.name) || 0) + 1);
-  }
-  const main = [...count.entries()].sort((a, b) => b[1] - a[1])[0];
-  const box = (pts) => { const b = new T.Box3(); pts.forEach((q) => b.expandByPoint(new T.Vector3(...q))); return b; };
-  const rd = (q) => [q.x, q.y, q.z].map((a) => +a.toFixed(3));
-  const now = box(samples.map((q) => [q.local.x, q.local.y, q.local.z]));
-  const restPts = samples.filter((q) => q.rest).map((q) => q.rest);
-  const rb = restPts.length ? box(restPts) : now;
-  const pin = { id: String(++pinSeq), key: p.key, action: S.action, frame: frameNow(), bone: main ? main[0] : null,
-    point: rd(now.getCenter(new T.Vector3())), rest: rd(rb.getCenter(new T.Vector3())), size: rd(rb.getSize(new T.Vector3())),
-    note: '', p, samples, verts, fresh: true };
-  const g = new T.BufferGeometry().setAttribute('position', new T.BufferAttribute(new Float32Array(samples.length * 3), 3));
-  pin.dot = new T.Points(g, new T.PointsMaterial({ color: 0x00beff, size: 3, sizeAttenuation: false, depthTest: false, transparent: true, opacity: .55 }));
-  pin.dot.renderOrder = 1002; p.marks.add(pin.dot);
-  addPin(pin, (ax + bx) / 2, by);
-}
-function noteFrame() {
+function noteFrame(range) {
   const p = lastPanel || panels.find((q) => q.kind === 'model' && q.ready);
   if (!p) return;
-  addPin({ id: String(++pinSeq), key: p.key, action: S.action, frame: frameNow(), bone: null, point: null, note: '', p, fresh: true }, 12, 40);
+  const pin = { id: String(++pinSeq), uid: uuid(), key: p.key, action: S.action, frame: frameNow(), bone: null, point: null, note: '', p, fresh: true };
+  if (range) { pin.frame = Math.min(range[0], range[1]); pin.frameEnd = Math.max(range[0], range[1]); }
+  addPin(pin, 52, 40);
 }
-function pinCtx(pin) { return (pin.action ? `${pin.action} f${pin.frame}` : 'rest pose') + (pin.size ? ' · area' : '') + (pin.bone ? ' · ' + pin.bone.replace(/^mixamorig:?/, '') : ''); }
-function addPin(pin, x, y) {
-  pins.push(pin);
-  const el = document.createElement('div'); el.className = 'pin' + (pin.point ? '' : ' frame');
-  el.onpointerdown = (e) => e.stopPropagation();
-  el.onclick = (e) => { e.stopPropagation(); goToPin(pin); editPin(pin, null, null); };
-  pin.el = el;
-  if (pin.point) pin.p.cell.appendChild(el);
-  else { let box = pin.p.cell.querySelector('.pins-frame'); if (!box) { box = document.createElement('div'); box.className = 'pins-frame'; pin.p.cell.appendChild(box); } box.appendChild(el); }
+function rangeNote() {                     // first press: start; second press: end -> a note over the frames
+  if (!S.action) return;
+  if (S.range == null) { S.range = frameNow(); S.playing = false; refreshButtons(); }
+  else { const a = S.range; S.range = null; noteFrame([a, frameNow()]); }
+  toolHint(); renderTrack();
+}
+function pinCtx(pin) {
+  const when = pin.action ? `${actionLabel(pin.action)} f${pin.frame}${pin.frameEnd != null ? '–f' + pin.frameEnd : ''}` : 'rest pose';
+  return when + (pin.size ? ' · area' : pin.point ? ' · point' : '') + (pin.bone ? ' · ' + pin.bone.replace(/^mixamorig:?/, '') : '');
+}
+function addPin(pin, x, y) {               // a new note: on screen at once, the editor opens; kept when it gets text
+  mountPin(pin);
   renderPin(pin); editPin(pin, x, y);
 }
-// the same rule as the app (Landmarks.name): which name an area note is saved under, or null
-function lmName(pin) {                     // the same rule as the app (Landmarks.name): the text as a key, nothing guessed
-  if (!cfg.landmarks || !pin.size) return null;
+function mountPin(pin) {
+  if (!pins.includes(pin)) pins.push(pin);
+  if (!pin.dot && pin.point) rebuildDot(pin);
+  if (pin.dot && !pin.dot.parent) pin.p.marks.add(pin.dot);
+  if (!pin.el) {
+    const el = document.createElement('div'); el.className = 'pin' + (pin.point ? '' : ' frame');
+    el.onpointerdown = (e) => e.stopPropagation();
+    el.onclick = (e) => { e.stopPropagation(); goToPin(pin); editPin(pin, null, null); };
+    pin.el = el;
+  }
+  if (pin.point) pin.p.cell.appendChild(pin.el);
+  else { let box = pin.p.cell.querySelector('.pins-frame'); if (!box) { box = document.createElement('div'); box.className = 'pins-frame'; pin.p.cell.appendChild(box); } box.appendChild(pin.el); }
+}
+function unmountPin(pin) {
+  const i = pins.indexOf(pin); if (i >= 0) pins.splice(i, 1);
+  if (pin.el) pin.el.remove();
+  if (pin.dot) pin.p.marks.remove(pin.dot);
+}
+// The same rule as the app (Landmarks.named): the text as a key; a name used again gets _2, _3 (nothing is lost)
+function baseName(pin) {
+  if (!cfg.landmarks || !pin.point) return null;
   let t = (pin.note || '').trim().toLowerCase(); if (t.startsWith('#')) t = t.slice(1);
   const n = t.split(/[^\p{L}\p{N}]+/u).filter(Boolean).join('_');
   return n || null;
 }
+function lmName(pin) {
+  const b = baseName(pin); if (!b) return null;
+  let k = 0;
+  for (const q of pins) { if (q.key === pin.key && baseName(q) === b) k++; if (q === pin) break; }
+  return k > 1 ? `${b}_${k}` : b;
+}
 function renderPin(pin) {
-  const lm = lmName(pin);
-  pin.el.classList.toggle('lm', !!lm);
+  const lm = lmName(pin), dup = lm && lm !== baseName(pin);
+  pin.el.classList.toggle('lm', !!lm); pin.el.classList.toggle('dup', !!dup);
+  const sw = pin.dot ? '#' + pin.dot.material.color.getHexString() : '';
   pin.el.textContent = `${pins.indexOf(pin) + 1} · ${lm ? '⚑ ' + lm : pin.note || pinCtx(pin)}`;
-  pin.el.title = pinCtx(pin) + (pin.note ? ' — ' + pin.note : '') + (lm ? ' (saved as landmark ' + lm + ')' : '');
+  if (sw && !lm) pin.el.style.background = sw; else pin.el.style.background = '';
+  pin.el.title = pinCtx(pin) + (pin.note ? ' — ' + pin.note : '') + (lm ? ' (saved as landmark ' + lm + ')' : '') + (dup ? ' — this name is used twice: saved as ' + lm : '');
 }
 function goToPin(pin) {
   if (pin.action !== S.action) setAction(pin.action);
@@ -4937,18 +5261,26 @@ function editPin(pin, x, y) {
   const box = document.createElement('div'); box.className = 'pin-edit';
   box.onpointerdown = (e) => e.stopPropagation();
   const r = pin.p.cell.getBoundingClientRect();
-  const ex = x ?? (parseFloat(pin.el.style.left) || 12), ey = y ?? (parseFloat(pin.el.style.top) || r.height - 60);
+  const ex = x ?? (parseFloat(pin.el.style.left) || 52), ey = y ?? (parseFloat(pin.el.style.top) || r.height - 60);
   const ctx = document.createElement('span'); ctx.className = 'ctx'; ctx.textContent = `${pins.indexOf(pin) + 1} · ${pinCtx(pin)}`;
-  const inp = document.createElement('input'); inp.placeholder = 'note · Enter keeps · Esc closes'; inp.value = pin.note;
-  const del = document.createElement('button'); del.textContent = 'Delete'; del.onclick = () => { closeEdit(); removePin(pin); };
+  const inp = document.createElement('input'); inp.placeholder = cfg.landmarks && pin.point ? 'name (landmark) or note · Enter keeps · Esc closes' : 'note · Enter keeps · Esc closes'; inp.value = pin.note;
+  const warn = document.createElement('div'); warn.className = 'warn';
+  const showWarn = () => {
+    const b = baseName({ ...pin, note: inp.value });
+    const used = b && pins.some((q) => q !== pin && q.key === pin.key && baseName(q) === b);
+    warn.textContent = used ? `“${b}” is already used: this one is saved as ${b}_2 (or the next free number)` : '';
+  };
+  inp.oninput = showWarn;
+  const del = document.createElement('button'); del.textContent = 'Delete'; del.onclick = () => { const q = pin; closeEdit(); deletePin(q); };
   inp.onkeydown = (e) => {
     e.stopPropagation();
     if (e.key === 'Enter') commitEdit();
-    if (e.key === 'Escape') { const q = pin; closeEdit(); if (q.fresh) removePin(q); }
+    if (e.key === 'Escape') { const q = pin; closeEdit(); if (q.fresh) { unmountPin(q); renderAllPins(); } }
   };
-  const row = document.createElement('div'); row.className = 'r'; row.append(inp, del);
-  box.append(ctx, row); pin.p.cell.appendChild(box);
-  // next to the click, inside the panel: flip to the left / above when there is no room
+  const row = document.createElement('div'); row.className = 'r'; row.append(inp);
+  if (pin.size && cfg.notes) { const rp = document.createElement('button'); rp.textContent = 'Repaint'; rp.title = 'Paint more or erase (Alt) on this area'; rp.onclick = () => repaint(pin); row.append(rp); }
+  row.append(del);
+  box.append(ctx, row, warn); pin.p.cell.appendChild(box); showWarn();
   const bw = box.offsetWidth, bh = box.offsetHeight;
   let bx = ex + 12, by = ey + 12;
   if (bx + bw > r.width - 4) bx = ex - 12 - bw;
@@ -4957,55 +5289,57 @@ function editPin(pin, x, y) {
   editing = { box, pin, inp }; inp.focus();
 }
 function closeEdit() { if (editing) { editing.box.remove(); editing = null; } }
-// keep the text; an empty note is not kept: the pin goes away
+// keep the text; an empty note is not kept. New notes, text changes and deletes can be undone (⌘Z).
 function commitEdit() {
   if (!editing) return;
   const { pin, inp } = editing, text = inp.value.trim();
   closeEdit();
-  if (!text) { removePin(pin); return; }
-  pin.note = text; pin.fresh = false; renderPin(pin); sendPins();
+  if (!text) { if (pin.fresh) { unmountPin(pin); renderAllPins(); } else deletePin(pin); return; }
+  if (pin.fresh) {
+    pin.fresh = false;
+    doAct({ redo() { pin.note = text; mountPin(pin); renderAllPins(); sendPins(); }, undo() { unmountPin(pin); renderAllPins(); sendPins(); } });
+  } else if (text !== pin.note) {
+    const old = pin.note;
+    doAct({ redo() { pin.note = text; renderAllPins(); sendPins(); }, undo() { pin.note = old; renderAllPins(); sendPins(); } });
+  }
 }
-function removePin(pin) {
-  const i = pins.indexOf(pin); if (i < 0) return;
-  pins.splice(i, 1); pin.el.remove();
-  if (pin.dot) { pin.p.marks.remove(pin.dot); pin.dot.geometry.dispose(); }
-  pins.forEach(renderPin);
-  if (!pin.fresh) sendPins();
+function deletePin(pin) {
+  const at = pins.indexOf(pin);
+  doAct({ redo() { unmountPin(pin); renderAllPins(); sendPins(); },
+          undo() { pins.splice(Math.min(at, pins.length), 0, pin); mountPin(pin); renderAllPins(); sendPins(); } });
 }
+function renderAllPins() { pins.forEach(renderPin); renderSide(); renderTrack(); }
 function sendPins() {
   const out = {};
-  for (const q of pins) (out[q.key] ||= []).push({ id: q.id, action: q.action || undefined, frame: q.action ? q.frame : undefined,
-    bone: q.bone || undefined, point: q.point || undefined, rest: q.rest || undefined, size: q.size || undefined, verts: q.verts || undefined, note: q.note });
+  for (const q of pins) if (!q.fresh) (out[q.key] ||= []).push({ id: q.id, uid: q.uid, action: q.action || undefined, frame: q.action ? q.frame : undefined,
+    frameEnd: q.action && q.frameEnd != null ? q.frameEnd : undefined, bone: q.bone || undefined, point: q.point || undefined,
+    rest: q.rest || undefined, size: q.size || undefined, verts: q.verts || undefined, note: q.note });
   post({ type: 'pins', pins: out });
 }
-function restorePins() {                   // notes made before a reload (the file was written again)
+function restorePins() {                   // notes made before a reload (the file was written again, or reopened)
   for (const p of panels) for (const q of p.pins || []) {
     let boneObj = null, offset = null;
-    if (q.point) {                         // from the rest-pose spot (the posed point belongs to its own frame)
+    if (q.point && !q.verts) {             // from the rest-pose spot (the posed point belongs to its own frame)
       const local = new T.Vector3(...(q.rest || q.point));
       boneObj = q.bone && p.bones ? p.bones.find((b) => b.name === q.bone) : null;
       const m = boneObj && p.restMat.get(boneObj.name);
       offset = m ? local.clone().applyMatrix4(m.clone().invert()) : local;
     }
-    const pin = { ...q, action: q.action || null, frame: q.frame ?? null, bone: q.bone || null, point: q.point || null, p, boneObj, offset };
-    if (q.point) {
-      pin.dot = new T.Points(new T.BufferGeometry().setFromPoints([new T.Vector3()]),
-        new T.PointsMaterial({ color: 0x00beff, size: 11, sizeAttenuation: false, depthTest: false, transparent: true }));
-      pin.dot.renderOrder = 1002; p.marks.add(pin.dot);
+    const pin = { ...q, uid: q.uid || uuid(), action: q.action || null, frame: q.frame ?? null, frameEnd: q.frameEnd ?? null, bone: q.bone || null, point: q.point || null, p, boneObj, offset };
+    if (q.verts && p.ready) {              // an area: rebuild its samples from the vertex numbers (rest -> current pose)
+      const entries = [];
+      for (const m of p.meshes) for (const k of q.verts[m.userData.hpName] || []) entries.push([m, k]);
+      if (entries.length) { const d = regionData(p, entries); pin.samples = d.samples; }
     }
     pinSeq = Math.max(pinSeq, +q.id || 0);
-    pins.push(pin);
-    const el = document.createElement('div'); el.className = 'pin' + (q.point ? '' : ' frame'); pin.el = el;
-    el.onpointerdown = (e) => e.stopPropagation(); el.onclick = (e) => { e.stopPropagation(); goToPin(pin); editPin(pin, null, null); };
-    if (q.point) p.cell.appendChild(el);
-    else { let box = p.cell.querySelector('.pins-frame'); if (!box) { box = document.createElement('div'); box.className = 'pins-frame'; p.cell.appendChild(box); } box.appendChild(el); }
+    mountPin(pin);
   }
-  pins.forEach(renderPin);
+  renderAllPins();
 }
 const pv = new T.Vector3();
 function placePins(p, r) {                 // a pin follows its bone; its label sits next to the dot
   for (const q of pins) {
-    if (q.p !== p || !q.point) continue;
+    if (q.p !== p || !q.point || !q.dot) continue;
     if (q.samples) {
       const pos = q.dot.geometry.attributes.position, mid = new T.Vector3();
       q.samples.forEach((s, i) => {
@@ -5018,16 +5352,17 @@ function placePins(p, r) {                 // a pin follows its bone; its label 
       q.el.style.display = pv.z < 1 ? '' : 'none';
       continue;
     }
-    if (q.boneObj) q.boneObj.localToWorld(pv.copy(q.offset)); else p.wrap.localToWorld(pv.copy(q.offset));
+    if (q.boneObj) q.boneObj.localToWorld(pv.copy(q.offset)); else if (q.offset) p.wrap.localToWorld(pv.copy(q.offset)); else continue;
     const lp = p.wrap.worldToLocal(pv.clone());
     const pos = q.dot.geometry.attributes.position; pos.setXYZ(0, lp.x, lp.y, lp.z); pos.needsUpdate = true;
     pv.project(camera);
     q.el.style.left = (pv.x + 1) / 2 * r.width + 'px'; q.el.style.top = (1 - pv.y) / 2 * r.height + 'px';
     q.el.style.display = pv.z < 1 ? '' : 'none';
   }
+  if (paint && paint.p === p && paint.points.visible && S.playing) paintPoints();
 }
 
-// ---------- info panel ----------
+// ---------- sidebar: Notes and Info ----------
 function boneLen(p, name, restPose) {
   const b = p.bones.find((x) => x.name === name);
   if (!b) return null;
@@ -5038,98 +5373,148 @@ function boneLen(p, name, restPose) {
   return a.distanceTo(c);
 }
 const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
-function renderInfo() {
+function renderSide() {
   const side = $('#side');
   if (!side.classList.contains('open')) return;
-  let h = '';
-  for (const p of panels) {
-    h += `<h3>${n > 1 ? esc(p.key) + ' · ' : ''}${esc(p.label)}</h3><table>`;
-    h += `<tr><th>File</th><td class="num">${fmtBytes(p.size)}${p.convertedSize ? ` <span class="small">(GLB ${fmtBytes(p.convertedSize)})</span>` : ''}</td></tr>`;
-    if (p.kind === 'video' && p.video && p.video.duration) h += `<tr><th>Length</th><td class="num">${p.video.duration.toFixed(2)} s</td></tr>`;
-    if (p.kind === 'image') { const im = p.cell.querySelector('img'); if (im && im.naturalWidth) h += `<tr><th>Size</th><td class="num">${im.naturalWidth} × ${im.naturalHeight}</td></tr>`; }
-    if (p.ready) {
-      const st = p.stats;
-      h += `<tr><th>Vertices</th><td class="num">${fmtNum(st.verts)}</td></tr><tr><th>Faces</th><td class="num">${fmtNum(Math.round(st.faces))}</td></tr>`;
-      h += `<tr><th>Bones</th><td class="num">${st.bones}</td></tr>`;
-      h += `<tr><th>Height</th><td class="num">${p.heightUnits.toFixed(3)}</td></tr>`;
-      h += `<tr><th>Actions</th><td>${p.clips.length ? p.clips.map((c) => `${esc(c.name)} <span class="small num">${c.frames} f · ${c.clip.duration.toFixed(2)} s · ${c.fps} fps</span>`).join('<br>') : '<span class="small">none</span>'}</td></tr>`;
-      h += `<tr><th>Textures</th><td>${st.textures.length ? st.textures.map((t) => `<span class="num">${t.w}×${t.h}</span> <span class="small">${esc(t.name)}</span>`).join('<br>') : '<span class="small">none</span>'}</td></tr>`;
+  let h = `<div class="tabs"><button data-tab="notes" class="${S.sideTab === 'notes' ? 'on' : ''}">Notes (${pins.filter((q) => !q.fresh).length})</button><button data-tab="info" class="${S.sideTab === 'info' ? 'on' : ''}">Info</button></div>`;
+  if (S.sideTab === 'notes') {
+    const list = pins.filter((q) => !q.fresh);
+    if (!list.length) h += `<p class="hint">No notes yet. Note tool: click a spot. Paint tool: paint an area. Timeline: frame or range notes.${cfg.landmarks ? ' A named point or area is saved as a landmark at once.' : ''}</p>`;
+    for (const q of list) {
+      const lm = lmName(q), col = q.dot ? '#' + q.dot.material.color.getHexString() : 'transparent';
+      h += `<div class="nl" data-uid="${esc(q.uid)}"><span class="sw" style="background:${col}"></span><span class="tx"><b>${pins.indexOf(q) + 1} · ${esc(lm ? '⚑ ' + lm : q.note)}</b>${lm && lm !== q.note ? ' <span class="small">' + esc(q.note) + '</span>' : ''}<span class="c">${esc(pinCtx(q))}${q.verts ? ' · ' + fmtNum(Object.values(q.verts).reduce((a, v) => a + v.length, 0)) + ' vertices' : ''}</span></span>
+        <button data-go="${esc(q.uid)}" title="Go to its frame and edit">Edit</button><button data-del="${esc(q.uid)}" title="Delete (⌘Z undoes)">✕</button></div>`;
     }
-    h += '</table>';
-    if (p.ready && p.measurements.length) {
-      h += '<table>' + p.measurements.map((m, i) => `<tr><th>Distance ${i + 1}</th><td class="num">${m.d.toFixed(4)} <span class="small">(${m.pct.toFixed(1)}% of height)</span></td></tr>`).join('') + '</table>';
-    }
-  }
-  if (S.picked.size) {
-    const ready = panels.filter((p) => p.ready);
-    h += '<h3>Bone lengths</h3><table><tr><th>Bone</th>' + ready.map((p) => `<th>${n > 1 ? esc(p.key) : 'rest / now'}</th>`).join('') + '</tr>';
-    for (const name of S.picked) {
-      h += `<tr><td>${esc(name)}</td>` + ready.map((p) => {
-        const a = boneLen(p, name, true), b = boneLen(p, name, false);
-        return `<td class="num">${a == null ? '—' : a.toFixed(4) + '<br><span class="small">now ' + b.toFixed(4) + '</span>'}</td>`;
-      }).join('') + '</tr>';
-    }
-    h += '</table><div class="hint">Length = from the bone to its first child bone, in model units. Click a joint again to remove it.</div>';
+    h += '<p class="hint">⌘Z undo · ⇧⌘Z redo (notes and paint strokes)</p>';
   } else {
-    h += '<p class="hint">Turn on Skeleton and click joints to see bone lengths (rest pose and this frame).</p>';
+    for (const p of panels) {
+      h += `<h3>${n > 1 ? esc(p.key) + ' · ' : ''}${esc(p.label)}</h3><table>`;
+      h += `<tr><th>File</th><td class="num">${fmtBytes(p.size)}${p.convertedSize ? ` <span class="small">(GLB ${fmtBytes(p.convertedSize)})</span>` : ''}</td></tr>`;
+      if (p.sha256) h += `<tr><th>Version</th><td class="num small" title="SHA-256 of the file. Landmarks are kept only for this exact file (vertex numbers change when a model is remeshed).">${esc(p.sha256.slice(0, 12))}…</td></tr>`;
+      if (p.kind === 'video' && p.video && p.video.duration) h += `<tr><th>Length</th><td class="num">${p.video.duration.toFixed(2)} s</td></tr>`;
+      if (p.kind === 'image') { const im = p.cell.querySelector('img'); if (im && im.naturalWidth) h += `<tr><th>Size</th><td class="num">${im.naturalWidth} × ${im.naturalHeight}</td></tr>`; }
+      if (p.ready) {
+        const st = p.stats;
+        h += `<tr><th>Vertices</th><td class="num">${fmtNum(st.verts)}</td></tr><tr><th>Faces</th><td class="num">${fmtNum(Math.round(st.faces))}</td></tr>`;
+        h += `<tr><th>Bones</th><td class="num">${st.bones}</td></tr>`;
+        h += `<tr><th>Height</th><td class="num">${p.heightUnits.toFixed(3)}</td></tr>`;
+        h += `<tr><th>Actions</th><td>${p.clips.length ? p.clips.map((c) => `${esc(c.name)} <span class="small num">${c.frames} f · ${c.clip.duration.toFixed(2)} s · ${c.fps} fps</span>`).join('<br>') : '<span class="small">none</span>'}${p.together ? '<br><span class="small">they move different things: “All animations together” plays them at once</span>' : ''}</td></tr>`;
+        h += `<tr><th>Textures</th><td>${st.textures.length ? st.textures.map((t) => `<span class="num">${t.w}×${t.h}</span> <span class="small">${esc(t.name)}</span>`).join('<br>') : '<span class="small">none</span>'}</td></tr>`;
+      }
+      h += '</table>';
+      if (p.ready && p.measurements.length) {
+        h += '<table>' + p.measurements.map((m, i) => `<tr><th>Distance ${i + 1}</th><td class="num">${m.d.toFixed(4)} <span class="small">(${m.pct.toFixed(1)}% of height)</span></td></tr>`).join('') + '</table>';
+      }
+    }
+    if (panels.some((p) => p.ready && (p.measurements.length || p.pending))) h += '<p><button id="clearM">Clear measurements</button></p>';
+    if (S.picked.size) {
+      const ready = panels.filter((p) => p.ready);
+      h += '<h3>Bone lengths</h3><table><tr><th>Bone</th>' + ready.map((p) => `<th>${n > 1 ? esc(p.key) : 'rest / now'}</th>`).join('') + '</tr>';
+      for (const name of S.picked) {
+        h += `<tr><td>${esc(name)}</td>` + ready.map((p) => {
+          const a = boneLen(p, name, true), b = boneLen(p, name, false);
+          return `<td class="num">${a == null ? '—' : a.toFixed(4) + '<br><span class="small">now ' + b.toFixed(4) + '</span>'}</td>`;
+        }).join('') + '</tr>';
+      }
+      h += '</table><div class="hint">Length = from the bone to its first child bone, in model units. Click a joint again to remove it.</div>';
+    } else h += '<p class="hint">Turn on Overlays → Skeleton and click joints to see bone lengths (rest pose and this frame).</p>';
+    h += '<p class="hint">Distances are in model units (glTF: meters). % is of the model height in the rest pose.</p>';
   }
-  h += '<p class="hint">Distances are in model units (glTF: meters). % is of the model height in the rest pose.</p>';
   side.innerHTML = h;
+  side.querySelectorAll('[data-tab]').forEach((b) => b.onclick = () => { S.sideTab = b.dataset.tab; renderSide(); });
+  side.querySelectorAll('[data-go]').forEach((b) => b.onclick = () => { const q = pins.find((x) => x.uid === b.dataset.go); if (q) { goToPin(q); editPin(q, null, null); } });
+  side.querySelectorAll('[data-del]').forEach((b) => b.onclick = () => { const q = pins.find((x) => x.uid === b.dataset.del); if (q) deletePin(q); });
+  const cm = $('#clearM'); if (cm) cm.onclick = clearMeasure;
 }
-function toggleInfo(on) {
+function toggleSide(on, tab) {
   const side = $('#side');
+  if (tab) S.sideTab = tab;
   side.classList.toggle('open', on ?? !side.classList.contains('open'));
-  $('#info').classList.toggle('on', side.classList.contains('open'));
-  renderInfo(); requestAnimationFrame(layout);
+  refreshButtons(); renderSide(); requestAnimationFrame(layout);
+}
+
+// ---------- timeline marks: frame and range notes of the current Action ----------
+function renderTrack() {
+  const box = $('#tmarks'), D = duration(), f = fps(), total = Math.max(1, Math.round(D * f));
+  let h = '';
+  if (D > 0) {
+    for (const q of pins) {
+      if (q.fresh || q.action !== S.action || q.frame == null) continue;
+      const a = q.frame / total * 100;
+      if (q.frameEnd != null) h += `<div class="tbar" style="left:${a}%;width:${Math.max(0.5, (q.frameEnd - q.frame) / total * 100)}%" title="${esc(q.note)}"></div>`;
+      else h += `<div class="ttick" style="left:${a}%" title="${esc(q.note)}"></div>`;
+    }
+    if (S.range != null) { const a = Math.min(S.range, frameNow()), b = Math.max(S.range, frameNow()); h += `<div class="tbar live" style="left:${a / total * 100}%;width:${Math.max(0.5, (b - a) / total * 100)}%"></div>`; }
+  }
+  if (box.dataset.h !== h) { box.innerHTML = h; box.dataset.h = h; }
 }
 
 // ---------- UI wiring ----------
 function refreshButtons() {
-  $('#wire').classList.toggle('on', S.wire); $('#skel').classList.toggle('on', S.skel); $('#xray').classList.toggle('on', S.xray);
-  $('#spin').classList.toggle('on', S.spin); $('#measure').classList.toggle('on', S.measure);
-  document.querySelectorAll('[data-light]').forEach((b) => b.classList.toggle('on', b.dataset.light === S.light));
-  document.querySelectorAll('[data-speed]').forEach((b) => b.classList.toggle('on', +b.dataset.speed === S.speed));
-  $('#play').textContent = S.playing ? 'Pause' : 'Play';
-  $('#bg').textContent = S.dark ? 'Light bg' : 'Dark bg';
+  $('#xray').classList.toggle('on', S.xray); $('#spin').classList.toggle('on', S.spin);
+  document.querySelectorAll('[data-shade]').forEach((b) => b.classList.toggle('on', b.dataset.shade === S.shade));
+  document.querySelectorAll('[data-tool]').forEach((b) => b.classList.toggle('on', b.dataset.tool === S.tool));
+  $('#sideBtn').classList.toggle('on', $('#side').classList.contains('open'));
+  $('#ovBtn').classList.toggle('on', S.skel || S.heat !== '');
+  $('#play').innerHTML = S.playing ? ICON_PAUSE : ICON_PLAY;
+  $('#speed').value = String(S.speed);
   document.body.classList.toggle('light', !S.dark);
-  $('#note').classList.toggle('on', S.note);
-  grid.style.cursor = S.measure || S.note ? 'crosshair' : '';
+  grid.style.cursor = S.tool === 'measure' || S.tool === 'note' ? 'crosshair' : S.tool === 'pan' ? 'grab' : S.tool === 'paint' ? 'none' : '';
 }
-document.querySelectorAll('[data-cam]').forEach((b) => b.onclick = () => preset(b.dataset.cam));
-document.querySelectorAll('[data-light]').forEach((b) => b.onclick = () => { S.light = b.dataset.light; applyLookAll(); refreshButtons(); });
-document.querySelectorAll('[data-speed]').forEach((b) => b.onclick = () => { S.speed = +b.dataset.speed; refreshButtons(); });
-$('#spin').onclick = () => { S.spin = !S.spin; controls.autoRotate = S.spin; refreshButtons(); };
-$('#wire').onclick = () => { S.wire = !S.wire; applyLookAll(); refreshButtons(); };
-$('#skel').onclick = () => { S.skel = !S.skel; applyLookAll(); refreshButtons(); };
+function toggleSpin() { S.spin = !S.spin; controls.autoRotate = S.spin; refreshButtons(); }
+$('#viewBtn').onclick = () => openMenu($('#viewMenu'), $('#viewBtn'));
+$('#ovBtn').onclick = () => { buildOvMenu(); openMenu($('#ovMenu'), $('#ovBtn')); };
+$('#spin').onclick = toggleSpin;
 $('#xray').onclick = () => { S.xray = !S.xray; applyLookAll(); refreshButtons(); };
-$('#weights').onchange = (e) => { S.heat = e.target.value; applyLookAll(); colorJoints(); };
-$('#bg').onclick = () => { S.dark = !S.dark; refreshButtons(); };
-$('#measure').onclick = () => { S.measure = !S.measure; if (S.measure) S.note = false; controls.enableRotate = controls.enablePan = !S.note; refreshButtons(); };
-$('#clear').onclick = clearMeasure;
-$('#note').onclick = () => { S.note = !S.note; if (S.note) S.measure = false; controls.enableRotate = controls.enablePan = !S.note; refreshButtons(); };
-$('#notef').onclick = noteFrame;
-if (!cfg.notes) $('#notebtns').style.display = 'none';
-if (cfg.landmarks) $('#lmhint').style.display = '';
-$('#info').onclick = () => toggleInfo();
+document.querySelectorAll('[data-shade]').forEach((b) => b.onclick = () => setShade(b.dataset.shade));
+$('#sideBtn').onclick = () => toggleSide();
+$('#actsel').onchange = (e) => setAction(e.target.value || null);
+$('#speed').onchange = (e) => { S.speed = +e.target.value; };
+$('#notef').onclick = () => noteFrame();
+$('#noter').onclick = rangeNote;
+if (!cfg.notes) { $('#notebtns').style.display = 'none'; document.querySelectorAll('[data-tool=note],[data-tool=paint]').forEach((b) => { b.style.display = 'none'; }); }
 $('#play').onclick = () => { S.playing = !S.playing; refreshButtons(); pose(); };
-const step = (d) => { S.playing = false; const D = duration(); S.time = D ? ((S.time + d / fps()) % D + D) % D : 0; refreshButtons(); pose(); };
-$('#prev').onclick = () => step(-1); $('#next').onclick = () => step(1);
-const scrub = $('#scrub');
+const stepF = (d) => { S.playing = false; const D = duration(); S.time = D ? ((S.time + d / fps()) % D + D) % D : 0; refreshButtons(); pose(); };
+const goEnd = (end) => { S.playing = false; const D = duration(); S.time = end && D ? Math.max(0, D - 1 / fps()) : 0; refreshButtons(); pose(); };
+$('#prev').onclick = () => stepF(-1); $('#next').onclick = () => stepF(1);
+$('#first').onclick = () => goEnd(false); $('#last').onclick = () => goEnd(true);
+const scrub = $('#scrub'), frameIn = $('#frameIn');
 scrub.oninput = () => { S.time = +scrub.value; S.playing = false; refreshButtons(); pose(); };
+frameIn.onchange = () => { const D = duration(); if (!D) return; S.time = Math.min(D, Math.max(0, (+frameIn.value || 0) / fps())); S.playing = false; refreshButtons(); pose(); };
+frameIn.onkeydown = (e) => e.stopPropagation();
+const SHADES = ['wire', 'solid', 'material', 'unlit'];
 window.addEventListener('keydown', (e) => {
-  if (e.metaKey || e.ctrlKey || e.altKey || /INPUT|SELECT/.test(e.target.tagName)) return;
+  if (/INPUT|SELECT/.test(e.target.tagName)) return;
   const k = e.key.toLowerCase();
-  const act = { ' ': () => $('#play').click(), ',': () => step(-1), '.': () => step(1), 'w': () => $('#wire').click(), 's': () => $('#skel').click(),
-    'x': () => $('#xray').click(), 'm': () => $('#measure').click(), 'i': () => $('#info').click(),
-    'n': () => cfg.notes && $('#note').click(), 'f': () => cfg.notes && noteFrame(),
-    '1': () => preset('front'), '2': () => preset('side'), '3': () => preset('back'), '4': () => preset('upper'), '5': () => preset('face') }[k];
+  if (e.metaKey && k === 'z') { e.preventDefault(); if (e.shiftKey) redo(); else undo(); return; }
+  if (e.metaKey) return;
+  if (e.ctrlKey) { const v = { '1': 'back', '3': 'left' }[k]; if (v) { preset(v); e.preventDefault(); } return; }
+  if (e.altKey) { if (e.code === 'KeyZ') { $('#xray').click(); e.preventDefault(); } return; }
+  if (S.tool === 'paint') {
+    if (k === '[' || k === ']') { S.brush = Math.max(4, Math.min(200, Math.round(S.brush * (k === ']' ? 1.25 : 0.8)))); toolHint(); e.preventDefault(); return; }
+    if (k === 'enter') { finishPaint(true); e.preventDefault(); return; }
+    if (k === 'escape') { finishPaint(false); setTool('nav'); e.preventDefault(); return; }
+  }
+  const act = {
+    ' ': () => $('#play').click(), ',': () => stepF(-1), '.': () => stepF(1),
+    'arrowleft': () => e.shiftKey ? goEnd(false) : stepF(-1), 'arrowright': () => e.shiftKey ? goEnd(true) : stepF(1),
+    'z': () => setShade(SHADES[(SHADES.indexOf(S.shade) + 1) % SHADES.length]), 'w': () => setShade(S.shade === 'wire' ? 'material' : 'wire'),
+    's': () => { S.skel = !S.skel; applyLookAll(); refreshButtons(); }, 'x': () => $('#xray').click(), 'i': () => toggleSide(),
+    'm': () => setTool(S.tool === 'measure' ? 'nav' : 'measure'), 'h': () => setTool(S.tool === 'pan' ? 'nav' : 'pan'),
+    'n': () => cfg.notes && setTool(S.tool === 'note' ? 'nav' : 'note'), 'b': () => cfg.notes && setTool(S.tool === 'paint' ? 'nav' : 'paint'),
+    'f': () => cfg.notes && noteFrame(), 'r': () => cfg.notes && rangeNote(),
+    'escape': () => { if (S.range != null) { S.range = null; toolHint(); renderTrack(); } else setTool('nav'); document.querySelectorAll('.menu').forEach((m) => m.classList.remove('open')); },
+    '1': () => preset('front'), '2': () => preset('side'), '3': () => preset('side'), '7': () => preset('top'), '4': () => preset('upper'), '5': () => preset('face'),
+  }[k];
   if (act) { act(); e.preventDefault(); }
 });
+window.addEventListener('keyup', (e) => { if (S.tool === 'paint' && e.key === 'Alt') brushEl.classList.remove('erase'); });
 
 function fillBones() {
-  const sel = $('#weights'), keep = S.heat, names = [];
+  const sel = $('#weights'); if (!sel) return;
+  const keep = S.heat, names = [];
   for (const p of panels) if (p.ready) for (const b of p.bones) if (!names.includes(b.name)) names.push(b.name);
-  sel.innerHTML = '<option value="">Weights: off</option>' + names.map((x) => `<option>${esc(x)}</option>`).join('');
+  sel.innerHTML = '<option value="">off</option>' + names.map((x) => `<option>${esc(x)}</option>`).join('');
   sel.value = keep; sel.disabled = !names.length;
 }
 
@@ -5145,8 +5530,11 @@ function frame() {
   else if (S.playing) for (const p of panels) if (p.video) syncVideo(p);
   scrub.max = D || 1; scrub.step = D ? 1 / fps() : 0.001; scrub.value = S.time; scrub.disabled = !D;
   const f = fps();
-  $('#time').textContent = D ? `frame ${Math.round(S.time * f)} / ${Math.round(D * f)} · ${S.time.toFixed(2)} s` : (S.action ? '' : 'rest pose');
-  controls.update();
+  if (document.activeElement !== frameIn) frameIn.value = D ? Math.round(S.time * f) : '';
+  frameIn.disabled = !D;
+  $('#time').textContent = D ? `/ ${Math.round(D * f)} · ${S.time.toFixed(2)} s` : (S.action ? '' : 'rest pose');
+  if (S.range != null) renderTrack();
+  controls.update(); drawGizmo();
   const bg = new T.Color(S.dark ? 0x2a2a2e : 0xe9e9ec);
   const sr = canvas.getBoundingClientRect();
   renderer.setScissorTest(false); renderer.setClearColor(bg, 1); renderer.clear(); renderer.setScissorTest(true);
@@ -5172,40 +5560,43 @@ function frame() {
     }
   }
 }
-refreshButtons(); renderActions();
+buildViewMenu(); setTool('nav'); refreshButtons(); renderActions();
 requestAnimationFrame(frame);
 
-// load the models, then pick the first Action so something moves
+// load the models; the first Action is chosen but NOT played (press Space / Play)
 await Promise.all(panels.filter((p) => p.kind === 'model').map((p) => {
   if (p.error) { status(p, p.error, true); return null; }
   return loadModel(p);
 }));
 fillBones(); colorJoints(); restorePins();
 const names = actionNames();
-setAction(names.length ? (cfg.action && names.find((x) => same(x, cfg.action))) || names[0] : null);
+const wanted = cfg.action && names.find((x) => same(x, cfg.action));
+setAction(wanted || (anyTogether() ? ALL : names.length ? names[0] : null));
 window.HP_READY = true;
 post({ type: 'ready' });
 
 // for tests: a summary of what is loaded
 window.HP_DEBUG = () => JSON.stringify({
-  panels: panels.map((p) => ({ key: p.key, kind: p.kind, ready: !!p.ready, status: p.statusEl.textContent, stats: p.stats,
+  panels: panels.map((p) => ({ key: p.key, kind: p.kind, ready: !!p.ready, status: p.statusEl.textContent, stats: p.stats, together: !!p.together,
     actions: p.clips ? p.clips.map((c) => [c.name, c.frames]) : [], measurements: (p.measurements || []).map((m) => +m.d.toFixed(4)) })),
-  action: S.action, time: S.time, duration: duration(),
-  error: window.HP_ERR || null,
-  pins: pins.map((q) => ({ key: q.key, action: q.action, frame: q.frame, bone: q.bone, point: q.point, rest: q.rest, size: q.size, note: q.note })),
+  action: S.action === ALL ? '*all*' : S.action, time: S.time, duration: duration(), playing: S.playing, tool: S.tool, shade: S.shade,
+  error: window.HP_ERR || null, undo: undoStack.length, redo: redoStack.length,
+  pins: pins.filter((q) => !q.fresh).map((q) => ({ key: q.key, uid: q.uid, landmark: lmName(q), action: q.action === ALL ? '*all*' : q.action, frame: q.frame, frameEnd: q.frameEnd ?? null,
+    bone: q.bone, point: q.point, rest: q.rest, size: q.size, verts: q.verts ? Object.values(q.verts).reduce((a, v) => a + v.length, 0) : null, note: q.note })),
 });
-window.HP_TEST = { setAction, preset, togglePick, S, applyLookAll, refreshButtons, measureAt: (i, fx1, fy1, fx2, fy2) => {
-  const p = panels[i], r = p.cell.getBoundingClientRect();
-  measureClick(p, r, r.left + fx1 * r.width, r.top + fy1 * r.height); measureClick(p, r, r.left + fx2 * r.width, r.top + fy2 * r.height);
-}, toggleInfo, pins, place: () => panels.forEach((p) => { if (!p.ready) return; const r = p.cell.getBoundingClientRect(); useCam(r); placePins(p, r); }), noteAt: (i, fx, fy, text) => {
-  const p = panels[i], r = p.cell.getBoundingClientRect();
-  noteClick(p, r, r.left + fx * r.width, r.top + fy * r.height);
-  if (editing) { editing.inp.value = text; commitEdit(); }
-}, areaAt: (i, fx0, fy0, fx1, fy1, text) => {
-  const p = panels[i], r = p.cell.getBoundingClientRect();
-  areaSelect(p, r, r.left + fx0 * r.width, r.top + fy0 * r.height, r.left + fx1 * r.width, r.top + fy1 * r.height);
-  if (editing) { editing.inp.value = text; commitEdit(); }
-}, noteFrame: (text) => { noteFrame(); if (editing) { editing.inp.value = text; commitEdit(); } } };
+const cellPt = (i, fx, fy) => { const p = panels[i], r = p.cell.getBoundingClientRect(); return [p, r, r.left + fx * r.width, r.top + fy * r.height]; };
+window.HP_TEST = { setAction, preset, togglePick, S, applyLookAll, refreshButtons, setTool, setShade, undo, redo, toggleSide, ALL,
+  measureAt: (i, fx1, fy1, fx2, fy2) => { const [p, r, x1, y1] = cellPt(i, fx1, fy1), [, , x2, y2] = cellPt(i, fx2, fy2); measureClick(p, r, x1, y1); measureClick(p, r, x2, y2); },
+  pins, place: () => panels.forEach((p) => { if (!p.ready) return; const r = p.cell.getBoundingClientRect(); useCam(r); placePins(p, r); }),
+  noteAt: (i, fx, fy, text) => { const [p, r, x, y] = cellPt(i, fx, fy); noteClick(p, r, x, y); if (editing) { editing.inp.value = text; commitEdit(); } },
+  // a paint stroke along points [[fx, fy], ...] with brush px; erase with true; finish(text) makes the note
+  paintStroke: (i, pts, brush, erase) => { setTool('paint'); S.brush = brush; const [p, r] = cellPt(i, 0, 0); strokeStart(p, r); for (const [fx, fy] of pts) { const [, , x, y] = cellPt(i, fx, fy); paintAt(x, y, erase); } strokeEnd(); return paint.count(); },
+  finishPaint: (text) => { finishPaint(true); if (editing) { editing.inp.value = text; commitEdit(); } },
+  repaintFirstArea: () => { const q = pins.find((x) => x.size); if (q) repaint(q); return !!q; },
+  noteFrame: (text) => { noteFrame(); if (editing) { editing.inp.value = text; commitEdit(); } },
+  rangeNote: (f0, f1, text) => { S.time = f0 / fps(); rangeNote(); S.time = f1 / fps(); rangeNote(); if (editing) { editing.inp.value = text; commitEdit(); } },
+  menu: (which) => (which === 'view' ? $('#viewBtn') : $('#ovBtn')).click(),
+};
 })();
 </script>
 </body>

@@ -271,15 +271,17 @@ final class CoreTests: XCTestCase {
         let eye = Pin3D(id: "2", action: "Idle", frame: 3, bone: "Head", point: [0.1, 1.2, 0.2], rest: [0.1, 1.3, 0.2], size: [0.04, 0.04, 0.02], note: "left eye")
         let other = Pin3D(id: "3", action: "Idle", frame: 3, bone: "Head", point: [0, 1, 0], rest: [0, 1, 0], size: [0.1, 0.1, 0.1], note: "torn here")
         let point = Pin3D(id: "4", action: "Idle", frame: 3, bone: "Head", point: [0, 1, 0], rest: [0, 1, 0], note: "nose")
-        XCTAssertEqual(try Landmarks.save(to: file, model: model, pins: [mouth, point]), ["mouth"])     // a point note is not an area
+        XCTAssertEqual(try Landmarks.save(to: file, model: model, pins: [mouth, point]), ["mouth", "nose"])     // a named point is a landmark too
         XCTAssertEqual(try Landmarks.save(to: file, model: model, pins: [eye]), ["left_eye"])     // merged
         var j = try JSONSerialization.jsonObject(with: Data(contentsOf: URL(fileURLWithPath: file))) as! [String: Any]
         var lm = j["landmarks"] as! [String: Any]
-        XCTAssertEqual(Set(lm.keys), ["mouth", "left_eye"])
+        XCTAssertEqual(Set(lm.keys), ["mouth", "nose", "left_eye"])
+        XCTAssertEqual((lm["nose"] as? [String: Any])?["kind"] as? String, "point")
+        XCTAssertNil((lm["nose"] as? [String: Any])?["rest_size"])
         let m = lm["mouth"] as! [String: Any]
         XCTAssertEqual(m["bone"] as? String, "Head"); XCTAssertEqual(m["noted_at"] as? String, "Idle f3")
         XCTAssertEqual((m["vertices"] as? [String: [Int]])?["Body"], [5, 7])
-        XCTAssertEqual(try Landmarks.save(to: file, model: model, pins: [other], removing: ["mouth"]), ["torn_here"])   // any name; mouth removed
+        XCTAssertEqual(try Landmarks.save(to: file, model: model, pins: [other], removing: ["mouth", "nose"]), ["torn_here"])   // any name; mouth removed
         lm = (try JSONSerialization.jsonObject(with: Data(contentsOf: URL(fileURLWithPath: file))) as! [String: Any])["landmarks"] as! [String: Any]
         XCTAssertEqual(Set(lm.keys), ["left_eye", "torn_here"])
         XCTAssertEqual(j["model_sha256"] as? String, Landmarks.sha256(model))
@@ -293,6 +295,30 @@ final class CoreTests: XCTestCase {
         var st = ShowState(); st.landmarksSaved = "saved left_eye to /x.json"
         let job = Job(id: "look", mode: .show, sections: [Question(id: "q", items: [])])
         XCTAssertEqual(ShowAnswer.make(job: job, state: st), "[look]\nlandmarks: saved left_eye to /x.json")
+    }
+
+    func testLandmarkDuplicatesAndRenameById() throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("lm3-\(UUID().uuidString)").path
+        try FileManager.default.createDirectory(atPath: dir, withIntermediateDirectories: true)
+        let model = dir + "/hand.glb", file = dir + "/hand.landmarks.json"
+        try Data("hand".utf8).write(to: URL(fileURLWithPath: model))
+        let base = Pin3D(id: "1", uid: "U1", bone: "RightHand", point: [0, 1, 0], rest: [0, 1, 0], note: "p")
+        let tip = Pin3D(id: "2", uid: "U2", bone: "RightHand", point: [0, 0.9, 0], rest: [0, 0.9, 0], note: "p")
+        let third = Pin3D(id: "3", uid: "U3", bone: "RightHand", point: [0, 0.8, 0], rest: [0, 0.8, 0], note: "P!")
+        XCTAssertEqual(Landmarks.named([base, tip, third]).map(\.0), ["p", "p_2", "p_3"])      // nothing overwritten
+        XCTAssertEqual(try Landmarks.save(to: file, model: model, pins: [base, tip]), ["p", "p_2"])
+        var lm = (try JSONSerialization.jsonObject(with: Data(contentsOf: URL(fileURLWithPath: file))) as! [String: Any])["landmarks"] as! [String: Any]
+        XCTAssertEqual(Set(lm.keys), ["p", "p_2"]); XCTAssertEqual((lm["p_2"] as? [String: Any])?["id"] as? String, "U2")
+        var renamed = tip; renamed.note = "thumb tip"                          // the same note (same uid) under a new name
+        XCTAssertEqual(try Landmarks.save(to: file, model: model, pins: [base, renamed]), ["p", "thumb_tip"])
+        lm = (try JSONSerialization.jsonObject(with: Data(contentsOf: URL(fileURLWithPath: file))) as! [String: Any])["landmarks"] as! [String: Any]
+        XCTAssertEqual(Set(lm.keys), ["p", "thumb_tip"])                       // p_2 went away by its id
+        XCTAssertEqual(Landmarks.names([Pin3D(id: "9", action: "Walk", frame: 3, note: "frame only")]), [])   // no spot: not a landmark
+    }
+
+    func testRangeNoteText() {
+        XCTAssertEqual(Pin3D(id: "1", action: "Walk", frame: 10, frameEnd: 25, note: "bag goes into the leg").text, "Walk f10–f25 \"bag goes into the leg\"")
+        XCTAssertEqual(Pin3D(id: "2", action: "Walk", frame: 4, note: "x").text, "Walk f4 \"x\"")
     }
 
     func testShowLandmarksNeedsOneModel() throws {
