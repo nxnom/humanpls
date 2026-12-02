@@ -332,6 +332,13 @@ final class CoreTests: XCTestCase {
                        "[look]\nlady.glb: joint RightHand moved (-7.0, 0.0, 0.0) cm to (-0.390, 0.740, -0.017); added joint index_tip under RightIndex2 at (-0.353, 0.659, -0.006); bag_body: move (0.000, 0.000, 0.018) m, rotate (0.0, 0.0, 15.0)° in its own axes")
     }
 
+    func testPoseEditText() {
+        let f = PoseEdit(action: "Wave", bone: "mixamorigRightArm", frame: 8, scope: "frame", falloff: 6, axis: [-0.65, -0.45, -0.61], angle: 55.34, q: [0, 0, 0.46, 0.89])
+        XCTAssertEqual(f.text, "Wave f8±6: mixamorigRightArm turned 55.3° around (-0.65, -0.45, -0.61)")
+        let c = PoseEdit(action: "Wave", bone: "mixamorigRightArm", frame: 8, scope: "clip", falloff: 6, axis: [1, 0, 0], angle: 20, q: [0.17, 0, 0, 0.98])
+        XCTAssertEqual(c.text, "Wave all frames (measured f8): mixamorigRightArm turned 20.0° around (1.00, 0.00, 0.00)")
+    }
+
     func testRangeNoteText() {
         XCTAssertEqual(Pin3D(id: "1", action: "Walk", frame: 10, frameEnd: 25, note: "bag goes into the leg").text, "Walk f10–f25 \"bag goes into the leg\"")
         XCTAssertEqual(Pin3D(id: "2", action: "Walk", frame: 4, note: "x").text, "Walk f4 \"x\"")

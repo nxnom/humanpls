@@ -93,11 +93,33 @@ public struct PropEdit: Codable, Hashable, Sendable {
     }
 }
 
+/// A bone the person turned in the Pose tool: at one frame (fading over ± falloff frames) or for the whole clip.
+/// axis/angle: the turn in the file's axes (glTF, Y up), measured at `frame`; q: the same turn in the bone's own axes.
+public struct PoseEdit: Codable, Hashable, Sendable {
+    public var action: String
+    public var bone: String
+    public var frame: Int
+    public var scope: String          // "frame" or "clip"
+    public var falloff: Int
+    public var axis: [Double]
+    public var angle: Double
+    public var q: [Double]
+    public init(action: String, bone: String, frame: Int, scope: String, falloff: Int, axis: [Double], angle: Double, q: [Double]) {
+        self.action = action; self.bone = bone; self.frame = frame; self.scope = scope; self.falloff = falloff; self.axis = axis; self.angle = angle; self.q = q
+    }
+    public var text: String {
+        let when = scope == "clip" ? "\(action) all frames (measured f\(frame))" : "\(action) f\(frame)±\(falloff)"
+        let a = axis.count == 3 ? String(format: "(%.2f, %.2f, %.2f)", axis[0], axis[1], axis[2]) : "?"
+        return String(format: "%@: %@ turned %.1f° around %@", when, bone, angle, a)
+    }
+}
+
 public struct ModelEdits: Codable, Hashable, Sendable {
     public var joints: [JointEdit] = []
     public var props: [PropEdit] = []
-    public init(joints: [JointEdit] = [], props: [PropEdit] = []) { self.joints = joints; self.props = props }
-    public var isEmpty: Bool { joints.isEmpty && props.isEmpty }
+    public var poses: [PoseEdit]? = nil
+    public init(joints: [JointEdit] = [], props: [PropEdit] = [], poses: [PoseEdit]? = nil) { self.joints = joints; self.props = props; self.poses = poses }
+    public var isEmpty: Bool { joints.isEmpty && props.isEmpty && (poses ?? []).isEmpty }
 }
 
 /// What the person added while looking at files in `show`: marks, annotated copies, and a message.
@@ -140,7 +162,7 @@ public enum ShowAnswer {
                 parts.append(n.isEmpty ? "@\(m.timeText)" : "@\(m.timeText) \"\(n)\"")
             }
             parts += (state.pins[it.key] ?? []).map(\.text)
-            if let e = state.edits?[it.key] { parts += e.joints.map(\.text) + e.props.map(\.text) }
+            if let e = state.edits?[it.key] { parts += e.joints.map(\.text) + e.props.map(\.text) + (e.poses ?? []).map(\.text) }
             if !parts.isEmpty { lines.append("\(it.fileName ?? it.key): " + parts.joined(separator: "; ")) }
             if let a = state.annotated[it.key] { lines.append("\(it.fileName ?? it.key): annotated \(AnswerText.quoted(a))") }
         }

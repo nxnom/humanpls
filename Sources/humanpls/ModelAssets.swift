@@ -4393,6 +4393,7 @@ select { padding: 1px 4px; }
         <button class="ib" data-tool="note" title="Note: click a spot to pin a note (it follows the body). A name saves it as a landmark (N)"><svg viewBox="0 0 16 16"><path d="M8 14s-4-4-4-7a4 4 0 0 1 8 0c0 3-4 7-4 7z"/><circle cx="8" cy="7" r="1.4"/></svg></button>
         <button class="ib" data-tool="paint" title="Paint mark: paint an area on the surface (a face, a sleeve). Alt erases, [ ] brush size, Enter done (B)"><svg viewBox="0 0 16 16"><path d="M10 2l4 4-6 6-4-4z"/><path d="M4 8c-2 1-2 4-2 6 2 0 5 0 6-2"/></svg></button>
         <button class="ib" data-tool="bones" title="Bones: edit the skeleton in the rest pose. Drag a joint to move it; click a joint, then Shift+click to add a joint under it; Delete removes an added joint (K)"><svg viewBox="0 0 16 16"><circle cx="4" cy="4" r="1.8"/><circle cx="12" cy="12" r="1.8"/><path d="M5.3 5.3l5.4 5.4"/><circle cx="12" cy="4" r="1.4"/><path d="M10.7 5.3L8.5 7.5"/></svg></button>
+        <button class="ib" data-tool="pose" title="Pose: in an Action, drag a joint to turn its bone (the joint above it rotates). This frame (fades over ± frames) or the whole clip. Undoable (P)"><svg viewBox="0 0 16 16"><circle cx="8" cy="3" r="1.6"/><path d="M8 5v5M8 10l-3 4M8 10l3 4M8 6.5l-4-2M8 6.5l3.5 2.5"/><path d="M12.5 7.5a2.2 2.2 0 1 1-1 3" stroke-dasharray="1.5 1.2"/></svg></button>
         <button class="ib" data-tool="move" title="Move prop: click a prop (a bag, a strap) to move (G) or turn (R) it with the gizmo; kept on every frame (G)"><svg viewBox="0 0 16 16"><path d="M8 1v14M1 8h14M8 1L6 3M8 1l2 2M8 15l-2-2M8 15l2-2M1 8l2-2M1 8l2 2M15 8l-2-2M15 8l-2 2"/></svg></button>
         <button class="ib" data-tool="measure" title="Measure: click two points for the distance; click joints (Skeleton on) for bone lengths (M)"><svg viewBox="0 0 16 16"><path d="M2 11l9-9 3 3-9 9z"/><path d="M5 8l1.5 1.5M7 6l1.5 1.5M9 4l1.5 1.5"/></svg></button>
       </div>
@@ -4700,7 +4701,7 @@ async function loadModel(p) {
 
   const head = bones.find((b) => /head/i.test(b.name) && !/(top|end|nub)/i.test(b.name));
   Object.assign(p, {
-    restOf: new Map(rest.map((x) => [x[0], x])), propEdited: new Set(),
+    restOf: new Map(rest.map((x) => [x[0], x])), propEdited: new Set(), poseEdits: [], boneByName: new Map(bones.map((b) => [b.name, b])),
     ready: true, scene, wrap, model, rest, meshes, helpers, toFile, wrapAtLoad, skinned, bones, mixer, clips: clipInfo, together, skelHelper, joints, marks,
     restPos, restMat, heightUnits: h, headY: head ? head.getWorldPosition(new T.Vector3()).y : null,
     stats: { verts, faces, bones: bones.length, textures: [...textures.values()] },
@@ -4758,7 +4759,7 @@ function applyLook(p) {
   }
   p.scene.children.forEach((o) => { if (o.isLight) o.visible = S.light !== 'unlit'; });
   p.scene.environment = S.light === 'normal' ? envTex : null;
-  if (p.skelHelper) { const on = (S.skel || S.xray) && S.tool !== 'bones'; p.skelHelper.visible = on; p.joints.visible = on; }
+  if (p.skelHelper) { const on = (S.skel || S.xray || S.tool === 'pose') && S.tool !== 'bones'; p.skelHelper.visible = on; p.joints.visible = on; }
   for (const o of p.helpers || []) o.visible = S.colliders;
 }
 function applyLookAll() { panels.forEach(applyLook); renderSide(); }
@@ -4796,13 +4797,16 @@ function setAction(name) {
     for (const c of cs) { const a = p.mixer.clipAction(c.clip); a.reset(); a.setLoop(T.LoopRepeat, Infinity); a.play(); }
     if (p.kind === 'model') status(p, name && !cs.length ? `no Action "${actionLabel(name)}"` : '');
   }
-  pose(); renderActions(); renderSide(); renderTrack(); refreshButtons();
+  pose(); renderActions(); renderSide(); renderTrack(); refreshButtons(); if (S.tool === 'pose') toolHint();
 }
 function pose() {
   const D = duration();
   for (const p of panels) {
-    if (p.ready) for (const o of p.propEdited) { const r = p.restOf.get(o); if (r) { o.position.copy(r[1]); o.quaternion.copy(r[2]); o.scale.copy(r[3]); } }
+    // three.js writes an animated value only when it changed since its last write: put back what the Action set last time
+    if (p.ready) for (const o of p.propEdited) { if (o.userData.base) o.userData.base.decompose(o.position, o.quaternion, o.scale); else { const r = p.restOf.get(o); if (r) { o.position.copy(r[1]); o.quaternion.copy(r[2]); o.scale.copy(r[3]); } } }
+    if (p.ready && p.poseTouched) for (const b of p.poseTouched) { if (b.userData.mixQ) b.quaternion.copy(b.userData.mixQ); }   // every bone ever posed (also after undo)
     if (p.ready && currents(p).length) p.mixer.setTime(D > 0 ? S.time % D : 0);
+    if (p.ready) applyPoseEdits(p, D);
     if (p.ready) for (const o of p.propEdited) {                 // the prop's own offset, on top of whatever the Action did
       o.updateMatrix(); o.userData.base = o.matrix.clone();
       if (o.userData.delta) o.matrix.copy(o.userData.base).multiply(o.userData.delta).decompose(o.position, o.quaternion, o.scale);
@@ -4957,6 +4961,15 @@ function toolHint() {
     const p = panels.find((q) => q.skEdit), n = p ? skelChanges(p) : 0;
     h.innerHTML = p && !p.skEdit.size ? `<b>Bones</b> · no skeleton yet: <b>Shift+click</b> to place the first joint (hips), then select a joint and Shift+click to add the next one under it`
       : `<b>Bones</b> (rest pose) · ${SK.sel ? 'selected <b>' + esc(SK.sel) + '</b> · ' : ''}${n} change${n === 1 ? '' : 's'} · <span class="hint">drag a joint · click selects · Shift+click adds a joint under it (no selection: a new root) · Delete removes an added one · ⌘Z undo</span>`;
+    h.classList.add('show');
+  } else if (S.tool === 'pose') {
+    const p = panels.find((q) => q.ready && q.bones.length), n = p ? p.poseEdits.length : 0;
+    h.innerHTML = !S.action ? `<b>Pose</b> · choose an Action first (the Action list below), then pause on a frame and drag a joint`
+      : `<b>Pose</b> · ${esc(actionLabel(S.action))} f${frameNow()} · <button id="ps-f" class="${POSE.scope === 'frame' ? 'on' : ''}">This frame</button> ± <input id="ps-n" type="number" min="0" max="60" value="${POSE.falloff}" style="width:44px"> <button id="ps-c" class="${POSE.scope === 'clip' ? 'on' : ''}">Whole clip</button> · ${n} edit${n === 1 ? '' : 's'} <button id="ps-x">Clear</button> <span class="hint">drag a joint · ⌘Z undo</span>`;
+    const bt = (id, f) => { const b = $(id); if (b) b.onclick = f; };
+    bt('#ps-f', () => { POSE.scope = 'frame'; toolHint(); }); bt('#ps-c', () => { POSE.scope = 'clip'; toolHint(); });
+    bt('#ps-x', () => { if (p) { const old = p.poseEdits.slice(); doAct({ redo() { p.poseEdits = []; pose(); sendEdits(); toolHint(); }, undo() { p.poseEdits = old; pose(); sendEdits(); toolHint(); } }); } });
+    const ni = $('#ps-n'); if (ni) { ni.onkeydown = (e) => e.stopPropagation(); ni.onchange = () => { POSE.falloff = Math.max(0, Math.min(60, +ni.value || 0)); }; }
     h.classList.add('show');
   } else if (S.tool === 'move') {
     h.innerHTML = PROP.obj ? `<b>Move</b> <b>${esc(PROP.obj.name || PROP.obj.userData.propName || 'prop')}</b> · <button id="tc-t" class="${TC && TC.mode === 'translate' ? 'on' : ''}">Move G</button><button id="tc-r" class="${TC && TC.mode === 'rotate' ? 'on' : ''}">Rotate R</button><button id="tc-x">Reset</button> <span class="hint">kept on every frame · Esc deselects · ⌘Z undo</span>`
@@ -5518,6 +5531,7 @@ function placePins(p, r) {                 // a pin follows its bone; its label 
 
 // ---------- skeleton editor: joints in the rest pose; moved / added joints go back as rest positions (file coords) ----------
 const SK = { sel: null, prevAction: undefined };
+const POSE = { scope: 'frame', falloff: 6 };          // pose edits live in p.poseEdits: [{bone, action, frame, scope, falloff, q, axis, angle}]
 function skelInit(p) {                       // name -> {name, parent, pos (model space, rest), orig, added}
   if (p.skEdit) return p.skEdit;
   const m = new Map();
@@ -5607,6 +5621,60 @@ stage.addEventListener('pointerdown', (e) => {
   stage.addEventListener('pointermove', mv); stage.addEventListener('pointerup', up);
 }, { capture: true });
 
+// ---------- pose: turn a bone at a frame (or for the whole clip); a local offset after the Action ----------
+const qI = new T.Quaternion();
+function poseWeight(e, f) {
+  if (e.scope === 'clip') return 1;
+  const d = Math.abs(f - e.frame), n = e.falloff + 1; if (d >= n) return 0;
+  const t = 1 - d / n; return t * t * (3 - 2 * t);
+}
+function applyPoseEdits(p, D) {
+  if (!p.poseEdits || !p.poseEdits.length) return;
+  const f = S.action ? Math.round((D > 0 ? S.time % D : 0) * fps()) : 0, q = new T.Quaternion();
+  for (const e of p.poseEdits) { const b = p.boneByName.get(e.bone); if (b) { b.userData.mixQ = b.quaternion.clone(); (p.poseTouched ||= new Set()).add(b); } }   // the Action's value, before offsets
+  for (const e of p.poseEdits) {
+    if (e.action !== S.action) continue;
+    const b = p.boneByName.get(e.bone); if (!b) continue;
+    const w = poseWeight(e, f); if (w <= 0) continue;
+    q.copy(qI).slerp(e.q, w); b.quaternion.multiply(q);
+  }
+  p.model.updateMatrixWorld(true);
+}
+stage.addEventListener('pointerdown', (e) => {
+  if (S.tool !== 'pose' || e.button !== 0 || e.metaKey || !e.target.closest('#grid') || !S.action) return;
+  const [p, r] = cellAt(e.clientX, e.clientY); if (!p || !p.ready || !p.bones.length) return;
+  const j = nearestJoint(p, r, e.clientX, e.clientY);
+  if (!j || !j.parent || !j.parent.isBone) return;           // the root (hips) does not turn this way
+  e.preventDefault(); e.stopPropagation();
+  if (S.playing) { S.playing = false; refreshButtons(); }
+  const par = j.parent; p.model.updateMatrixWorld(true);
+  const pivot = par.getWorldPosition(new T.Vector3()), J0 = j.getWorldPosition(new T.Vector3());
+  const L0 = par.quaternion.clone(), Wp0 = par.getWorldQuaternion(new T.Quaternion());
+  if (!p.poseEdits.some((x) => x.bone === par.name)) par.userData.mixQ = L0.clone();   // the Action's value (no offsets yet)
+  (p.poseTouched ||= new Set()).add(par);
+  const plane = (x, y) => { useCam(r); ray.setFromCamera(new T.Vector2((x - r.left) / r.width * 2 - 1, -((y - r.top) / r.height) * 2 + 1), camera);
+    const pl = new T.Plane().setFromNormalAndCoplanarPoint(camera.getWorldDirection(new T.Vector3()), J0); return ray.ray.intersectPlane(pl, new T.Vector3()); };
+  let q = null, Rw = null;
+  const mv = (ev) => {
+    const tgt = plane(ev.clientX, ev.clientY); if (!tgt) return;
+    const v0 = J0.clone().sub(pivot).normalize(), v1 = tgt.sub(pivot).normalize();
+    Rw = new T.Quaternion().setFromUnitVectors(v0, v1);
+    q = Wp0.clone().invert().multiply(Rw).multiply(Wp0);      // the same turn in the bone's own axes
+    par.quaternion.copy(L0).multiply(q); p.model.updateMatrixWorld(true);
+  };
+  const up = () => {
+    stage.removeEventListener('pointermove', mv); stage.removeEventListener('pointerup', up);
+    if (!q) return;
+    const m3 = new T.Matrix4().extractRotation(p.toFile), qf = new T.Quaternion().setFromRotationMatrix(m3);
+    const Rf = qf.clone().multiply(Rw).multiply(qf.clone().invert());          // the world turn in the file's axes
+    const ang = 2 * Math.acos(Math.min(1, Math.abs(Rf.w))), s = Math.sqrt(Math.max(1e-12, 1 - Rf.w * Rf.w));
+    const axis = [Rf.x / s, Rf.y / s, Rf.z / s].map((v) => +(Rf.w < 0 ? -v : v).toFixed(5));
+    const ed = { bone: par.name, action: S.action, frame: frameNow(), scope: POSE.scope, falloff: POSE.falloff, q: q.clone(), axis, angle: +T.MathUtils.radToDeg(ang).toFixed(2) };
+    doAct({ redo() { p.poseEdits.push(ed); pose(); sendEdits(); toolHint(); }, undo() { const i = p.poseEdits.indexOf(ed); if (i >= 0) p.poseEdits.splice(i, 1); pose(); sendEdits(); toolHint(); } });
+  };
+  stage.addEventListener('pointermove', mv); stage.addEventListener('pointerup', up);
+}, { capture: true });
+
 // ---------- prop gizmo: move / turn a prop; the offset is in the prop's own space and kept on every frame ----------
 let TC = null; const PROP = { p: null, obj: null, start: null };
 function propRoot(m) { const par = m.parent; return par && m.userData.propName === par.name && par.name !== m.userData.hpName ? par : m; }
@@ -5645,7 +5713,9 @@ function sendEdits() {
   const out = {};
   for (const p of panels) {
     if (!p.ready) continue;
-    const e = { joints: [], props: [] };
+    const e = { joints: [], props: [], poses: [] };
+    for (const pe of p.poseEdits || []) e.poses.push({ action: actionLabel(pe.action), bone: pe.bone, frame: pe.frame, scope: pe.scope, falloff: pe.falloff,
+      axis: pe.axis, angle: pe.angle, q: [pe.q.x, pe.q.y, pe.q.z, pe.q.w].map((v) => +v.toFixed(6)) });
     if (p.skEdit) for (const j of p.skEdit.values()) if (jointMoved(j)) e.joints.push({ name: j.name, parent: j.parent || undefined, added: j.added || undefined,
       from: j.orig ? restFilePoint(p, [j.orig.x, j.orig.y, j.orig.z]) : undefined, to: restFilePoint(p, [j.pos.x, j.pos.y, j.pos.z]) });
     for (const o of p.propEdited) {
@@ -5657,7 +5727,7 @@ function sendEdits() {
       e.props.push({ object: o.name || o.userData.propName, move: [pos.x, pos.y, pos.z].map(r4), moveMeters: [pos.x * k, pos.y * k, pos.z * k].map(r4),
         rotate: [eu.x, eu.y, eu.z].map((a) => +T.MathUtils.radToDeg(a).toFixed(1)) });
     }
-    if (e.joints.length || e.props.length) out[p.key] = e;
+    if (e.joints.length || e.props.length || e.poses.length) out[p.key] = e;
   }
   window.HP_LAST_EDITS = out;
   post({ type: 'edits', edits: out });
@@ -5673,6 +5743,7 @@ function restoreEdits() {                       // edits made before a reload or
         else if (p.skEdit.has(j.name)) p.skEdit.get(j.name).pos.copy(fileToModel(p, j.to));
       }
     }
+    for (const pe of e.poses || []) p.poseEdits.push({ ...pe, action: pe.action === 'All animations' ? ALL : pe.action, q: new T.Quaternion(...pe.q) });
     for (const pe of e.props || []) {
       const m = p.meshes.find((x) => x.userData.propName === pe.object || x.userData.hpName === pe.object); if (!m) continue;
       const o = propRoot(m), q = new T.Quaternion().setFromEuler(new T.Euler(...pe.rotate.map((a) => T.MathUtils.degToRad(a)), 'XYZ'));
@@ -5792,7 +5863,7 @@ $('#actsel').onchange = (e) => setAction(e.target.value || null);
 $('#speed').onchange = (e) => { S.speed = +e.target.value; };
 $('#notef').onclick = () => noteFrame();
 $('#noter').onclick = rangeNote;
-if (!cfg.notes) { $('#notebtns').style.display = 'none'; document.querySelectorAll('[data-tool=note],[data-tool=paint],[data-tool=bones],[data-tool=move]').forEach((b) => { b.style.display = 'none'; }); }
+if (!cfg.notes) { $('#notebtns').style.display = 'none'; document.querySelectorAll('[data-tool=note],[data-tool=paint],[data-tool=bones],[data-tool=move],[data-tool=pose]').forEach((b) => { b.style.display = 'none'; }); }
 $('#play').onclick = () => { S.playing = !S.playing; refreshButtons(); pose(); };
 const stepF = (d) => { S.playing = false; const D = duration(); S.time = D ? ((S.time + d / fps()) % D + D) % D : 0; refreshButtons(); pose(); };
 const goEnd = (end) => { S.playing = false; const D = duration(); S.time = end && D ? Math.max(0, D - 1 / fps()) : 0; refreshButtons(); pose(); };
@@ -5834,7 +5905,7 @@ window.addEventListener('keydown', (e) => {
     'm': () => setTool(S.tool === 'measure' ? 'nav' : 'measure'),
     'n': () => cfg.notes && setTool(S.tool === 'note' ? 'nav' : 'note'), 'b': () => cfg.notes && setTool(S.tool === 'paint' ? 'nav' : 'paint'),
     'f': () => cfg.notes && noteFrame(), 'r': () => cfg.notes && rangeNote(),
-    'k': () => cfg.notes && setTool(S.tool === 'bones' ? 'nav' : 'bones'), 'g': () => cfg.notes && setTool('move'),
+    'k': () => cfg.notes && setTool(S.tool === 'bones' ? 'nav' : 'bones'), 'p': () => cfg.notes && setTool(S.tool === 'pose' ? 'nav' : 'pose'), 'g': () => cfg.notes && setTool('move'),
     'escape': () => { if (S.range != null) { S.range = null; toolHint(); renderTrack(); } else setTool('nav'); document.querySelectorAll('.menu').forEach((m) => m.classList.remove('open')); },
     '1': () => preset('front'), '2': () => preset('side'), '3': () => preset('side'), '7': () => preset('top'), '4': () => preset('upper'), '5': () => preset('face'),
   }[k];
@@ -5903,6 +5974,7 @@ await Promise.all(panels.filter((p) => p.kind === 'model').map((p) => {
 fillBones(); colorJoints(); restorePins(); restoreEdits();
 // tools that need something to work on: Bones (a skeleton), Move (a prop)
 if (!panels.some((p) => p.ready && p.kind === 'model')) $('[data-tool=bones]').style.display = 'none';
+if (!panels.some((p) => p.ready && p.bones.length && p.clips.length)) $('[data-tool=pose]').style.display = 'none';
 if (!panels.some((p) => p.ready && p.meshes.some((m) => !m.isSkinnedMesh))) $('[data-tool=move]').style.display = 'none';
 const names = actionNames();
 const wanted = cfg.action && names.find((x) => same(x, cfg.action));
@@ -5920,7 +5992,13 @@ window.HP_DEBUG = () => JSON.stringify({
     bone: q.bone, point: q.point, rest: q.rest, size: q.size, verts: q.verts ? Object.values(q.verts).reduce((a, v) => a + v.length, 0) : null, note: q.note })),
 });
 const cellPt = (i, fx, fy) => { const p = panels[i], r = p.cell.getBoundingClientRect(); return [p, r, r.left + fx * r.width, r.top + fy * r.height]; };
-window.HP_TEST = { SK, PROP, skel: (i) => panels[i].skEdit, jointScreen: (i, name) => { const p = panels[i], r = p.cell.getBoundingClientRect(); useCam(r); const v = p.skEdit.get(name).pos.clone(); p.wrap.localToWorld(v).project(camera); return [(v.x + 1) / 2, (1 - v.y) / 2]; },
+window.HP_TEST = { POSE, poseDrag: (i, joint, dx, dy) => { const p = panels[i], r = p.cell.getBoundingClientRect(); useCam(r); const b = p.boneByName.get(joint);
+    const v = b.getWorldPosition(new T.Vector3()).project(camera); const x = r.left + (v.x + 1) / 2 * r.width, y = r.top + (1 - v.y) / 2 * r.height;
+    const g = $('#grid'); g.dispatchEvent(new PointerEvent('pointerdown', { clientX: x, clientY: y, pointerId: 1, bubbles: true, button: 0, buttons: 1 }));
+    for (let k = 1; k <= 6; k++) stage.dispatchEvent(new PointerEvent('pointermove', { clientX: x + dx * k / 6, clientY: y + dy * k / 6, pointerId: 1, bubbles: true }));
+    stage.dispatchEvent(new PointerEvent('pointerup', { clientX: x + dx, clientY: y + dy, pointerId: 1, bubbles: true })); },
+  jointFile: (i, name) => { const p = panels[i]; p.model.updateMatrixWorld(true); const w = p.boneByName.get(name).getWorldPosition(new T.Vector3()).applyMatrix4(p.toFile); return [w.x, w.y, w.z].map((v) => +v.toFixed(4)); },
+  SK, PROP, skel: (i) => panels[i].skEdit, jointScreen: (i, name) => { const p = panels[i], r = p.cell.getBoundingClientRect(); useCam(r); const v = p.skEdit.get(name).pos.clone(); p.wrap.localToWorld(v).project(camera); return [(v.x + 1) / 2, (1 - v.y) / 2]; },
   addJoint: (i, parent, fx, fy, name) => { const p = panels[i], r = p.cell.getBoundingClientRect(); const q = planePoint(p, r, r.left + fx * r.width, r.top + fy * r.height, p.skEdit.get(parent).pos); return addJoint(p, parent, q, name).name; },
   selectPropAt: (i, name) => { const p = panels[i]; const m = p.meshes.find((x) => x.userData.propName === name || x.userData.hpName === name); selectProp(propRoot(m), p); return !!PROP.obj; },
   nudgeProp: (dx, dy, dz, rotZdeg) => { const o = PROP.obj, a = (o.userData.delta || new T.Matrix4()).clone(); const b = a.clone().multiply(new T.Matrix4().compose(new T.Vector3(dx, dy, dz), new T.Quaternion().setFromEuler(new T.Euler(0, 0, T.MathUtils.degToRad(rotZdeg))), new T.Vector3(1, 1, 1))); setDeltaUndoable(PROP.p, o, a, b); },
