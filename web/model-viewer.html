@@ -1000,6 +1000,41 @@ function restPoint(p, bone, offset) {     // the spot in the rest pose, model un
   const v = offset.clone().applyMatrix4(m);
   return [v.x, v.y, v.z].map((a) => +a.toFixed(3));
 }
+// the surface spot under (x, y): {hit, bone, local, offset, rest, restG} or null
+function surfaceAt(p, r, x, y) {
+  useCam(r);
+  ray.setFromCamera(new T.Vector2((x - r.left) / r.width * 2 - 1, -((y - r.top) / r.height) * 2 + 1), camera);
+  for (const m of p.meshes) { m.geometry.boundingSphere = null; if (m.isSkinnedMesh) m.computeBoundingSphere(); }
+  const hit = ray.intersectObjects(p.meshes, false)[0];
+  if (!hit) return null;
+  const bone = hitBone(p, hit), local = p.wrap.worldToLocal(hit.point.clone());
+  const offset = bone ? bone.worldToLocal(hit.point.clone()) : local.clone();
+  const rest = bone ? restPoint(p, bone, offset) : [local.x, local.y, local.z].map((v) => +v.toFixed(3));
+  return { bone, offset, rest, restG: restFilePoint(p, rest), point: [local.x, local.y, local.z].map((v) => +v.toFixed(3)) };
+}
+// drag a point note to a new spot: it keeps its text (and its id); undoable
+function movePinTo(pin, s) {
+  const old = { bone: pin.bone, boneObj: pin.boneObj, offset: pin.offset, point: pin.point, rest: pin.rest, restG: pin.restG, action: pin.action, frame: pin.frame };
+  const now = { bone: s.bone ? s.bone.name : null, boneObj: s.bone, offset: s.offset, point: s.point, rest: s.rest, restG: s.restG, action: S.action, frame: frameNow() };
+  doAct({ redo() { Object.assign(pin, now); renderAllPins(); sendPins(); }, undo() { Object.assign(pin, old); renderAllPins(); sendPins(); } });
+}
+function startPinDrag(pin, e) {
+  e.stopPropagation(); e.preventDefault();
+  const el = pin.el, x0 = e.clientX, y0 = e.clientY; let moved = false, last = null;
+  el.setPointerCapture(e.pointerId);
+  const mv = (ev) => {
+    if (!moved && Math.hypot(ev.clientX - x0, ev.clientY - y0) < 4) return;
+    moved = true; S.playing = false;
+    const r = pin.p.cell.getBoundingClientRect(), s = surfaceAt(pin.p, r, ev.clientX, ev.clientY);
+    if (s) { last = s; pin.boneObj = s.bone; pin.offset = s.offset; }      // live: follow the mouse
+  };
+  const up = () => {
+    el.removeEventListener('pointermove', mv); el.removeEventListener('pointerup', up);
+    if (!moved) { goToPin(pin); editPin(pin, null, null); return; }      // a click: edit as before
+    if (last) { pin.boneObj = pin.boneObj; movePinTo(pin, last); } else renderAllPins();
+  };
+  el.addEventListener('pointermove', mv); el.addEventListener('pointerup', up);
+}
 function noteClick(p, r, x, y) {
   useCam(r);
   ray.setFromCamera(new T.Vector2((x - r.left) / r.width * 2 - 1, -((y - r.top) / r.height) * 2 + 1), camera);
@@ -1044,7 +1079,8 @@ function mountPin(pin) {
   if (!pin.el) {
     const el = document.createElement('div'); el.className = 'pin' + (pin.point ? '' : ' frame');
     el.onpointerdown = (e) => e.stopPropagation();
-    el.onclick = (e) => { e.stopPropagation(); goToPin(pin); editPin(pin, null, null); };
+    if (pin.point && !pin.size) { el.onpointerdown = (e) => startPinDrag(pin, e); el.style.cursor = 'move'; el.title = 'Drag to move · click to edit'; }
+    else el.onclick = (e) => { e.stopPropagation(); goToPin(pin); editPin(pin, null, null); };
     pin.el = el;
   }
   if (pin.point) pin.p.cell.appendChild(pin.el);
@@ -1074,7 +1110,8 @@ function renderPin(pin) {
   const sw = pin.dot ? '#' + pin.dot.material.color.getHexString() : '';
   pin.el.textContent = `${pins.indexOf(pin) + 1} · ${lm ? '⚑ ' + lm : pin.note || pinCtx(pin)}`;
   if (sw && !lm) pin.el.style.background = sw; else pin.el.style.background = '';
-  pin.el.title = pinCtx(pin) + (pin.note ? ' — ' + pin.note : '') + (lm ? ' (saved as landmark ' + lm + ')' : '') + (dup ? ' — this name is used twice: saved as ' + lm : '');
+  pin.el.title = pinCtx(pin) + (pin.note ? ' — ' + pin.note : '') + (lm ? ' (saved as landmark ' + lm + ')' : '') + (dup ? ' — this name is used twice: saved as ' + lm : '')
+  if (pin.point && !pin.size) pin.el.title += ' · drag to move, click to edit';
 }
 function goToPin(pin) {
   if (pin.action !== S.action) setAction(pin.action);
