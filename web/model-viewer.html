@@ -205,7 +205,7 @@ const S = {                               // the shared state: one for all panel
   action: null, playing: false, time: 0, speed: 1,     // paused when the page opens (feedback needs a still frame)
   shade: 'material', wire: false, skel: false, xray: false, heat: '', light: 'normal',
   dark: !window.matchMedia('(prefers-color-scheme: light)').matches,
-  spin: false, tool: 'nav', measure: false, note: false, picked: new Set(),
+  spin: false, tool: 'nav', measure: false, note: false, picked: new Set(), colliders: false,
   brush: 36, range: null, sideTab: 'notes',
 };
 const pins = [];                         // notes: {id, uid, key, action, frame, frameEnd, bone, point, note, p, boneObj, offset, el}
@@ -368,8 +368,13 @@ async function loadModel(p) {
   if (p.turn) { p.turned = true; wrap.rotation.y = Math.PI; }
   wrap.updateMatrixWorld(true);
 
-  const meshes = [], skinned = [], bones = [], boneSet = new Set(), geos = new Set(), textures = new Map();
+  const meshes = [], skinned = [], bones = [], boneSet = new Set(), geos = new Set(), textures = new Map(), helpers = [];
+  const isHelper = (o) => { for (let q = o; q && q !== model; q = q.parent) if (/^(collider|helper)[_.-]/i.test(q.name || '')) return true; return false; };
   model.traverse((o) => {
+    if (o.isMesh && isHelper(o)) {
+      o.material = new T.MeshBasicMaterial({ color: 0xff9f0a, wireframe: true, transparent: true, opacity: 0.55, depthTest: false });
+      o.renderOrder = 997; o.visible = false; o.raycast = () => {}; helpers.push(o); return;
+    }
     if (o.isMesh) {
       meshes.push(o); geos.add(o.geometry);
       if (o.isSkinnedMesh) {
@@ -452,7 +457,7 @@ async function loadModel(p) {
 
   const head = bones.find((b) => /head/i.test(b.name) && !/(top|end|nub)/i.test(b.name));
   Object.assign(p, {
-    ready: true, scene, wrap, model, rest, meshes, toFile, wrapAtLoad, skinned, bones, mixer, clips: clipInfo, together, skelHelper, joints, marks,
+    ready: true, scene, wrap, model, rest, meshes, helpers, toFile, wrapAtLoad, skinned, bones, mixer, clips: clipInfo, together, skelHelper, joints, marks,
     restPos, restMat, heightUnits: h, headY: head ? head.getWorldPosition(new T.Vector3()).y : null,
     stats: { verts, faces, bones: bones.length, textures: [...textures.values()] },
     measurements: [], pending: null,
@@ -510,6 +515,7 @@ function applyLook(p) {
   p.scene.children.forEach((o) => { if (o.isLight) o.visible = S.light !== 'unlit'; });
   p.scene.environment = S.light === 'normal' ? envTex : null;
   if (p.skelHelper) { p.skelHelper.visible = S.skel || S.xray; p.joints.visible = S.skel || S.xray; }
+  for (const o of p.helpers || []) o.visible = S.colliders;
 }
 function applyLookAll() { panels.forEach(applyLook); renderSide(); }
 
@@ -658,12 +664,14 @@ function buildOvMenu() {
   const sh = [['wire', 'Wireframe'], ['solid', 'Solid (matte grey)'], ['material', 'Material (textures + light)'], ['unlit', 'Unlit (texture colors)']];
   m.innerHTML = `<div class="it chk ${S.skel ? 'on' : ''}" data-o="skel"><span>Skeleton</span><span class="k">S</span></div>
     <div class="it chk ${S.xray ? 'on' : ''}" data-o="xray"><span>X-ray (see through)</span><span class="k">X</span></div>
+    ${panels.some((p) => p.helpers && p.helpers.length) ? `<div class="it chk ${S.colliders ? 'on' : ''}" data-o="col"><span>Colliders and helpers</span><span class="k">C</span></div>` : ''}
     <div class="row2"><span class="small" style="color:#9a9a9a">Weights</span><select id="weights" title="Skin weights of one bone: blue 0 → red 1"></select></div>
     <hr>` + sh.map(([k, l]) => `<div class="it chk ${S.shade === k ? 'on' : ''}" data-s="${k}"><span>${l}</span><span class="k"></span></div>`).join('') + `
     <hr><div class="it chk ${!S.dark ? 'on' : ''}" data-o="bg"><span>Light background</span><span class="k"></span></div>`;
   m.querySelectorAll('.it').forEach((it) => it.onclick = () => {
     if (it.dataset.o === 'skel') { S.skel = !S.skel; applyLookAll(); }
     if (it.dataset.o === 'xray') { S.xray = !S.xray; applyLookAll(); }
+    if (it.dataset.o === 'col') { S.colliders = !S.colliders; applyLookAll(); }
     if (it.dataset.o === 'bg') S.dark = !S.dark;
     if (it.dataset.s) setShade(it.dataset.s);
     refreshButtons(); buildOvMenu();
@@ -1332,7 +1340,7 @@ function refreshButtons() {
   document.querySelectorAll('[data-shade]').forEach((b) => b.classList.toggle('on', b.dataset.shade === S.shade));
   document.querySelectorAll('[data-tool]').forEach((b) => b.classList.toggle('on', b.dataset.tool === S.tool));
   $('#sideBtn').classList.toggle('on', $('#side').classList.contains('open'));
-  $('#ovBtn').classList.toggle('on', S.skel || S.xray || S.heat !== '');
+  $('#ovBtn').classList.toggle('on', S.skel || S.xray || S.colliders || S.heat !== '');
   $('#play').innerHTML = S.playing ? ICON_PAUSE : ICON_PLAY;
   $('#speed').value = String(S.speed);
   document.body.classList.toggle('light', !S.dark);
@@ -1381,6 +1389,7 @@ window.addEventListener('keydown', (e) => {
     'arrowleft': () => e.shiftKey ? goEnd(false) : stepF(-1), 'arrowright': () => e.shiftKey ? goEnd(true) : stepF(1),
     'z': () => setShade(SHADES[(SHADES.indexOf(S.shade) + 1) % SHADES.length]), 'w': () => setShade(S.shade === 'wire' ? 'material' : 'wire'),
     's': () => { S.skel = !S.skel; applyLookAll(); refreshButtons(); }, 'x': () => $('#xray').click(), 'i': () => toggleSide(),
+    'c': () => { S.colliders = !S.colliders; applyLookAll(); refreshButtons(); },
     'm': () => setTool(S.tool === 'measure' ? 'nav' : 'measure'),
     'n': () => cfg.notes && setTool(S.tool === 'note' ? 'nav' : 'note'), 'b': () => cfg.notes && setTool(S.tool === 'paint' ? 'nav' : 'paint'),
     'f': () => cfg.notes && noteFrame(), 'r': () => cfg.notes && rangeNote(),
