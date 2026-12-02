@@ -148,7 +148,7 @@ select { padding: 1px 4px; }
     <div id="stage">
       <canvas id="canvas"></canvas><div id="grid"></div>
       <div id="tools">
-        <button class="ib on" data-tool="nav" title="Navigate: drag to orbit, right-drag or Shift+scroll to pan, scroll to zoom (Esc)"><svg viewBox="0 0 16 16"><path d="M3 2l9 5-4 1-1 4z"/></svg></button>
+        <button class="ib on" data-tool="nav" title="Navigate: drag to orbit, right-drag or Shift+scroll to pan, scroll to zoom. In every tool: ⌘+drag or two-finger trackpad drag rotates, pinch zooms, Shift+two fingers pans (Esc)"><svg viewBox="0 0 16 16"><path d="M3 2l9 5-4 1-1 4z"/></svg></button>
         <button class="ib" data-tool="note" title="Note: click a spot to pin a note (it follows the body). A name saves it as a landmark (N)"><svg viewBox="0 0 16 16"><path d="M8 14s-4-4-4-7a4 4 0 0 1 8 0c0 3-4 7-4 7z"/><circle cx="8" cy="7" r="1.4"/></svg></button>
         <button class="ib" data-tool="paint" title="Paint mark: paint an area on the surface (a face, a sleeve). Alt erases, [ ] brush size, Enter done (B)"><svg viewBox="0 0 16 16"><path d="M10 2l4 4-6 6-4-4z"/><path d="M4 8c-2 1-2 4-2 6 2 0 5 0 6-2"/></svg></button>
         <button class="ib" data-tool="measure" title="Measure: click two points for the distance; click joints (Skeleton on) for bone lengths (M)"><svg viewBox="0 0 16 16"><path d="M2 11l9-9 3 3-9 9z"/><path d="M5 8l1.5 1.5M7 6l1.5 1.5M9 4l1.5 1.5"/></svg></button>
@@ -242,9 +242,23 @@ function panBy(dx, dy, h) {
   camera.position.add(off); controls.target.add(off); S.view = null;
 }
 function zoomBy(f) { const v = camera.position.clone().sub(controls.target).multiplyScalar(f); camera.position.copy(controls.target).add(v); S.view = null; }
-stage.addEventListener('wheel', (e) => {     // Shift + scroll pans (before OrbitControls zooms)
-  if (!e.shiftKey) return;
-  e.preventDefault(); e.stopPropagation(); panBy(-e.deltaX || 0, -e.deltaY, stage.clientHeight);
+// Trackpad like Blender on a Mac: two-finger drag rotates, Shift + two fingers pans, pinch zooms.
+// A mouse wheel zooms (and Shift + wheel pans). A mouse wheel moves in fixed clicks (wheelDelta a multiple of 120,
+// no sideways part); a trackpad sends small, smooth steps.
+let trackpadSeen = false;
+const isTrackpad = (e) => {
+  if (e.ctrlKey) return true;                                       // pinch
+  if (e.deltaX !== 0 || (e.wheelDeltaY && e.wheelDeltaY % 120 !== 0) || (e.deltaMode === 0 && Math.abs(e.deltaY) < 50 && !Number.isInteger(e.deltaY))) trackpadSeen = true;
+  return trackpadSeen && !(e.wheelDeltaY && Math.abs(e.wheelDeltaY) >= 120 && e.wheelDeltaY % 120 === 0 && e.deltaX === 0);
+};
+stage.addEventListener('wheel', (e) => {
+  if (!e.target.closest('#grid')) return;
+  const pad = isTrackpad(e);
+  if (e.shiftKey) { e.preventDefault(); e.stopPropagation(); panBy(-e.deltaX || 0, -e.deltaY, stage.clientHeight); return; }
+  if (!pad) return;                                                  // mouse wheel: OrbitControls zooms
+  e.preventDefault(); e.stopPropagation();
+  if (e.ctrlKey) zoomBy(Math.exp(e.deltaY * 0.01));                  // pinch
+  else orbitBy(-e.deltaX, -e.deltaY);                                // two-finger drag
 }, { capture: true, passive: false });
 function dragButton(el, onMove) {
   el.addEventListener('pointerdown', (e) => {
@@ -255,6 +269,15 @@ function dragButton(el, onMove) {
   });
 }
 dragButton($('#panBtn'), (dx, dy) => panBy(dx, dy, stage.clientHeight));
+// ⌘ + drag (or middle-mouse drag) rotates the view in EVERY tool (paint, note, measure...), before the tool sees it
+stage.addEventListener('pointerdown', (e) => {
+  if (!(e.metaKey || e.button === 1) || !e.target.closest('#grid')) return;
+  e.preventDefault(); e.stopPropagation(); stage.setPointerCapture(e.pointerId);
+  let lx = e.clientX, ly = e.clientY; brushEl.style.display = 'none';
+  const mv = (ev) => { orbitBy(ev.clientX - lx, ev.clientY - ly); lx = ev.clientX; ly = ev.clientY; };
+  const up = () => { stage.removeEventListener('pointermove', mv); stage.removeEventListener('pointerup', up); };
+  stage.addEventListener('pointermove', mv); stage.addEventListener('pointerup', up);
+}, { capture: true });
 dragButton($('#zoomBtn'), (dx, dy) => zoomBy(Math.exp(dy * 0.01)));
 
 // ---------- panels ----------
@@ -657,7 +680,7 @@ function toolHint() {
   const h = $('#toolhint');
   if (S.tool === 'paint') {
     const cnt = paint ? paint.count() : 0;
-    h.innerHTML = `<b>Paint</b> ${paint && paint.pin ? '(repaint “' + esc(paint.pin.note) + '”)' : ''} · <span>${fmtNum(cnt)} vertices</span> · brush ${S.brush}px <span class="hint">[ ]</span> · <span class="hint">hold ⌥ to erase · right-drag orbits · ⌘Z undo</span>
+    h.innerHTML = `<b>Paint</b> ${paint && paint.pin ? '(repaint “' + esc(paint.pin.note) + '”)' : ''} · <span>${fmtNum(cnt)} vertices</span> · brush ${S.brush}px <span class="hint">[ ]</span> · <span class="hint">⌥ erase · ⌘+drag rotate · right-drag pan · ⌘Z undo</span>
       <button id="ph-done">Done ⏎</button><button id="ph-cancel">Cancel</button>`;
     $('#ph-done').onclick = () => finishPaint(true); $('#ph-cancel').onclick = () => finishPaint(false);
     h.classList.add('show');
@@ -1392,7 +1415,7 @@ window.HP_DEBUG = () => JSON.stringify({
     bone: q.bone, point: q.point, rest: q.rest, size: q.size, verts: q.verts ? Object.values(q.verts).reduce((a, v) => a + v.length, 0) : null, note: q.note })),
 });
 const cellPt = (i, fx, fy) => { const p = panels[i], r = p.cell.getBoundingClientRect(); return [p, r, r.left + fx * r.width, r.top + fy * r.height]; };
-window.HP_TEST = { setAction, preset, togglePick, S, applyLookAll, refreshButtons, setTool, setShade, undo, redo, toggleSide, ALL,
+window.HP_TEST = { cam: () => camera.position.toArray().map((v) => +v.toFixed(3)), setAction, preset, togglePick, S, applyLookAll, refreshButtons, setTool, setShade, undo, redo, toggleSide, ALL,
   measureAt: (i, fx1, fy1, fx2, fy2) => { const [p, r, x1, y1] = cellPt(i, fx1, fy1), [, , x2, y2] = cellPt(i, fx2, fy2); measureClick(p, r, x1, y1); measureClick(p, r, x2, y2); },
   pins, place: () => panels.forEach((p) => { if (!p.ready) return; const r = p.cell.getBoundingClientRect(); useCam(r); placePins(p, r); }),
   noteAt: (i, fx, fy, text) => { const [p, r, x, y] = cellPt(i, fx, fy); noteClick(p, r, x, y); if (editing) { editing.inp.value = text; commitEdit(); } },
