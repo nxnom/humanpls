@@ -4393,7 +4393,9 @@ select { padding: 1px 4px; }
         <button class="ib" data-tool="note" title="Note: click a spot to pin a note (it follows the body). A name saves it as a landmark (N)"><svg viewBox="0 0 16 16"><path d="M8 14s-4-4-4-7a4 4 0 0 1 8 0c0 3-4 7-4 7z"/><circle cx="8" cy="7" r="1.4"/></svg></button>
         <button class="ib" data-tool="paint" title="Paint mark: paint an area on the surface (a face, a sleeve). Alt erases, [ ] brush size, Enter done (B)"><svg viewBox="0 0 16 16"><path d="M10 2l4 4-6 6-4-4z"/><path d="M4 8c-2 1-2 4-2 6 2 0 5 0 6-2"/></svg></button>
         <button class="ib" data-tool="bones" title="Bones: edit the skeleton in the rest pose. Drag a joint to move it; click a joint, then Shift+click to add a joint under it; Delete removes an added joint (K)"><svg viewBox="0 0 16 16"><circle cx="4" cy="4" r="1.8"/><circle cx="12" cy="12" r="1.8"/><path d="M5.3 5.3l5.4 5.4"/><circle cx="12" cy="4" r="1.4"/><path d="M10.7 5.3L8.5 7.5"/></svg></button>
-        <button class="ib" data-tool="pose" title="Pose: in an Action, drag a joint to turn its bone (the joint above it rotates). This frame (fades over ± frames) or the whole clip. Undoable (P)"><svg viewBox="0 0 16 16"><circle cx="8" cy="3" r="1.6"/><path d="M8 5v5M8 10l-3 4M8 10l3 4M8 6.5l-4-2M8 6.5l3.5 2.5"/><path d="M12.5 7.5a2.2 2.2 0 1 1-1 3" stroke-dasharray="1.5 1.2"/></svg></button>
+        <button class="ib" data-tool="pose" title="Pose (turn): in an Action, drag a hand or foot (the arm or leg follows) or another joint (its bone turns). This frame (fades over ± frames) or the whole clip. Undoable (P)"><svg viewBox="0 0 16 16"><circle cx="8" cy="3" r="1.6"/><path d="M8 5v5M8 10l-3 4M8 10l3 4M8 6.5l-4-2M8 6.5l3.5 2.5"/><path d="M12.5 7.5a2.2 2.2 0 1 1-1 3" stroke-dasharray="1.5 1.2"/></svg></button>
+        <button class="ib" data-tool="posemove" title="Move joint: in an Action, drag a joint: it goes exactly there, the other joints stay, the bones touching it stretch (this Action only)"><svg viewBox="0 0 16 16"><circle cx="8" cy="8" r="2"/><path d="M8 1v4M8 11v4M1 8h4M11 8h4M8 1L6.5 2.5M8 1l1.5 1.5M8 15l-1.5-1.5M8 15l1.5-1.5"/></svg></button>
+        <button class="ib" data-tool="poserot" title="Rotate bone: in an Action, click a joint and turn its bone with the 3 rings, local or world axes (this Action only)"><svg viewBox="0 0 16 16"><circle cx="8" cy="8" r="5.5"/><ellipse cx="8" cy="8" rx="5.5" ry="2.2"/><path d="M8 2.5v11" stroke-dasharray="1.5 1.3"/></svg></button>
         <button class="ib" data-tool="move" title="Move prop: click a prop (a bag, a strap) to move (G) or turn (R) it with the gizmo; kept on every frame (G)"><svg viewBox="0 0 16 16"><path d="M8 1v14M1 8h14M8 1L6 3M8 1l2 2M8 15l-2-2M8 15l2-2M1 8l2-2M1 8l2 2M15 8l-2-2M15 8l-2 2"/></svg></button>
         <button class="ib" data-tool="measure" title="Measure: click two points for the distance; click joints (Skeleton on) for bone lengths (M)"><svg viewBox="0 0 16 16"><path d="M2 11l9-9 3 3-9 9z"/><path d="M5 8l1.5 1.5M7 6l1.5 1.5M9 4l1.5 1.5"/></svg></button>
       </div>
@@ -4789,6 +4791,7 @@ function fps() { for (const p of panels) { const c = currents(p)[0]; if (c) retu
 
 // Switching keeps the play state: playing -> the new Action plays, paused -> it stays paused (at frame 0).
 function setAction(name) {
+  if (POSE.sel) selectPoseBone(null);
   S.action = name; S.time = 0;
   for (const p of panels) {
     if (!p.ready) continue;
@@ -4935,8 +4938,11 @@ function buildOvMenu() {
 
 // ---------- tools ----------
 function setTool(t) {
+  const POSE_MODES = { pose: 'turn', posemove: 'move', poserot: 'rotate' };
+  if (t in POSE_MODES) { if (POSE.mode !== POSE_MODES[t] && POSE.sel) selectPoseBone(null); POSE.mode = POSE_MODES[t]; S.poseBtn = t; t = 'pose'; }
   if (S.tool === 'paint' && t !== 'paint' && paint) finishPaint(false);
   if (S.tool === 'move' && t !== 'move') selectProp(null);
+  if (S.tool === 'pose' && t !== 'pose' && POSE.sel) selectPoseBone(null);
   const wasBones = S.tool === 'bones';
   S.tool = t; S.measure = t === 'measure'; S.note = t === 'note';
   if (t === 'bones' && !wasBones) {                  // the skeleton is edited in the rest pose
@@ -4965,9 +4971,12 @@ function toolHint() {
   } else if (S.tool === 'pose') {
     const p = panels.find((q) => q.ready && q.bones.length), n = p ? p.poseEdits.length : 0;
     h.innerHTML = !S.action ? `<b>Pose</b> · choose an Action first (the Action list below), then pause on a frame and drag a joint`
-      : `<b>Pose</b> <button id="ps-t" class="${POSE.mode === 'turn' ? 'on' : ''}" title="Turn: bones keep their length; a hand or foot pulls the arm or leg (IK)">Turn</button><button id="ps-m" class="${POSE.mode === 'move' ? 'on' : ''}" title="Move joint: the joint goes exactly where you drag, all other joints stay, the bones touching it stretch">Move joint</button> · ${esc(actionLabel(S.action))} f${frameNow()} · <button id="ps-f" class="${POSE.scope === 'frame' ? 'on' : ''}">This frame</button> ± <input id="ps-n" type="number" min="0" max="60" value="${POSE.falloff}" style="width:44px"> <button id="ps-c" class="${POSE.scope === 'clip' ? 'on' : ''}">Whole clip</button> · ${n} edit${n === 1 ? '' : 's'} <button id="ps-x">Clear</button> <span class="hint">${POSE.mode === 'move' ? 'drag a joint: only it moves, the bones touching it stretch' : 'hand or foot: the arm or leg follows · other joints turn their bone · Shift: one bone'} · ⌘Z undo</span>`;
+      : `<b>Pose</b> <button id="ps-t" class="${POSE.mode === 'turn' ? 'on' : ''}" title="Turn: bones keep their length; a hand or foot pulls the arm or leg (IK)">Turn</button><button id="ps-m" class="${POSE.mode === 'move' ? 'on' : ''}" title="Move joint: the joint goes exactly where you drag, all other joints stay, the bones touching it stretch">Move joint</button><button id="ps-r" class="${POSE.mode === 'rotate' ? 'on' : ''}" title="Rotate: click a joint, then turn its bone with the 3 rings (X red, Y green, Z blue) around that joint">Rotate</button>${POSE.mode === 'rotate' && POSE.sel ? ` <b>${esc(POSE.sel.bone.name.replace(/^mixamorig:?/, ''))}</b> <button id="ps-sl" class="${POSE.space === 'local' ? 'on' : ''}">Local</button><button id="ps-sw" class="${POSE.space === 'world' ? 'on' : ''}">World</button> <button id="ps-rb" title="Remove every correction on this bone in this Action">Reset bone</button>` : ''} · ${esc(actionLabel(S.action))} f${frameNow()} · <button id="ps-f" class="${POSE.scope === 'frame' ? 'on' : ''}">This frame</button> ± <input id="ps-n" type="number" min="0" max="60" value="${POSE.falloff}" style="width:44px"> <button id="ps-c" class="${POSE.scope === 'clip' ? 'on' : ''}">Whole clip</button> · ${n} edit${n === 1 ? '' : 's'} <button id="ps-x">Clear</button> <span class="hint">${POSE.mode === 'move' ? 'drag a joint: only it moves, the bones touching it stretch' : POSE.mode === 'rotate' ? (POSE.sel ? 'drag a ring · Esc deselects' : 'click a joint to rotate its bone') : 'hand or foot: the arm or leg follows · other joints turn their bone · Shift: one bone'} · ⌘Z undo</span>`;
     const bt = (id, f) => { const b = $(id); if (b) b.onclick = f; };
-    bt('#ps-f', () => { POSE.scope = 'frame'; toolHint(); }); bt('#ps-t', () => { POSE.mode = 'turn'; toolHint(); }); bt('#ps-m', () => { POSE.mode = 'move'; toolHint(); }); bt('#ps-c', () => { POSE.scope = 'clip'; toolHint(); });
+    bt('#ps-f', () => { POSE.scope = 'frame'; toolHint(); }); bt('#ps-t', () => setTool('pose')); bt('#ps-m', () => setTool('posemove')); bt('#ps-r', () => setTool('poserot'));
+    bt('#ps-sl', () => { POSE.space = 'local'; if (TCR) TCR.setSpace('local'); toolHint(); }); bt('#ps-sw', () => { POSE.space = 'world'; if (TCR) TCR.setSpace('world'); toolHint(); });
+    bt('#ps-rb', () => { const s = POSE.sel; if (!s) return; const old = s.p.poseEdits.slice(), keep = old.filter((x) => !(x.bone === s.bone.name && x.action === S.action));
+      if (keep.length !== old.length) doAct({ redo() { s.p.poseEdits = keep; pose(); sendEdits(); toolHint(); }, undo() { s.p.poseEdits = old; pose(); sendEdits(); toolHint(); } }); }); bt('#ps-c', () => { POSE.scope = 'clip'; toolHint(); });
     bt('#ps-x', () => { if (p) { const old = p.poseEdits.slice(); doAct({ redo() { p.poseEdits = []; pose(); sendEdits(); toolHint(); }, undo() { p.poseEdits = old; pose(); sendEdits(); toolHint(); } }); } });
     const ni = $('#ps-n'); if (ni) { ni.onkeydown = (e) => e.stopPropagation(); ni.onchange = () => { POSE.falloff = Math.max(0, Math.min(60, +ni.value || 0)); }; }
     h.classList.add('show');
@@ -5531,7 +5540,7 @@ function placePins(p, r) {                 // a pin follows its bone; its label 
 
 // ---------- skeleton editor: joints in the rest pose; moved / added joints go back as rest positions (file coords) ----------
 const SK = { sel: null, prevAction: undefined };
-const POSE = { scope: 'frame', falloff: 6, mode: 'turn' };   // mode: turn (rigid bones) | move (a joint goes exactly there, bones stretch)          // pose edits live in p.poseEdits: [{bone, action, frame, scope, falloff, q, axis, angle}]
+const POSE = { scope: 'frame', falloff: 6, mode: 'turn', space: 'local', sel: null };   // mode: turn | move | rotate (gizmo on POSE.sel)   // mode: turn (rigid bones) | move (a joint goes exactly there, bones stretch)          // pose edits live in p.poseEdits: [{bone, action, frame, scope, falloff, q, axis, angle}]
 function skelInit(p) {                       // name -> {name, parent, pos (model space, rest), orig, added}
   if (p.skEdit) return p.skEdit;
   const m = new Map();
@@ -5699,6 +5708,31 @@ function startMove(p, r, j, e) {
   };
   stage.addEventListener('pointermove', mv); stage.addEventListener('pointerup', up);
 }
+// Rotate: a Blender-like rotation gizmo on one bone (local or world axes); the turn is kept as an offset of that bone
+let TCR = null;
+function ensureTCR() {
+  if (TCR) return TCR;
+  TCR = new T.TransformControls(camera, grid); TCR.setMode('rotate'); TCR.setSize(0.8); TCR.setSpace(POSE.space);
+  TCR.addEventListener('dragging-changed', (e) => { controls.enabled = !e.value; });
+  TCR.addEventListener('mouseDown', () => { const s = POSE.sel; if (!s) return; s.p.model.updateMatrixWorld(true); touchBone(s.p, s.bone);
+    s.L0 = s.bone.quaternion.clone(); s.W0 = s.bone.getWorldQuaternion(new T.Quaternion()); });
+  TCR.addEventListener('mouseUp', () => { const s = POSE.sel; if (s && s.L0) commitBoneRotate(s.p, s.bone, s.L0, s.W0); });
+  return TCR;
+}
+function commitBoneRotate(p, bone, L0, W0) {
+  p.model.updateMatrixWorld(true);
+  const q = L0.clone().invert().multiply(bone.quaternion);                     // the turn in the bone's own axes
+  if (2 * Math.acos(Math.min(1, Math.abs(q.w))) < 1e-4) return;
+  const Rw = bone.getWorldQuaternion(new T.Quaternion()).multiply(W0.clone().invert());   // the same turn in the world
+  bone.quaternion.copy(L0);                                                   // the edit puts it back on top of the Action
+  addPoseEdits(p, [poseEdit(p, bone, Rw, q)]);
+}
+function selectPoseBone(bone, p) {
+  if (TCR && POSE.sel) { POSE.sel.p.scene.remove(TCR.getHelper()); TCR.detach(); }
+  POSE.sel = bone ? { bone, p } : null;
+  if (bone) { const tc = ensureTCR(); tc.setSpace(POSE.space); tc.attach(bone); p.scene.add(tc.getHelper()); }
+  toolHint();
+}
 function addPoseEdits(p, eds) {                // one undo step, also for the two bones of an IK drag
   doAct({ redo() { p.poseEdits.push(...eds); pose(); sendEdits(); toolHint(); },
           undo() { p.poseEdits = p.poseEdits.filter((x) => !eds.includes(x)); pose(); sendEdits(); toolHint(); } });
@@ -5744,6 +5778,11 @@ stage.addEventListener('pointerdown', (e) => {
   if (S.tool !== 'pose' || e.button !== 0 || e.metaKey || !e.target.closest('#grid') || !S.action) return;
   const [p, r] = cellAt(e.clientX, e.clientY); if (!p || !p.ready || !p.bones.length) return;
   const j = nearestJoint(p, r, e.clientX, e.clientY, 12);
+  if (POSE.mode === 'rotate') {
+    if (TCR && TCR.axis) return;                             // on a ring: the gizmo handles it
+    if (j) { e.preventDefault(); e.stopPropagation(); if (S.playing) { S.playing = false; refreshButtons(); } selectPoseBone(j, p); }
+    return;
+  }
   if (j && POSE.mode === 'move') { e.preventDefault(); e.stopPropagation(); if (S.playing) { S.playing = false; refreshButtons(); } startMove(p, r, j, e); return; }
   if (!j || !j.parent || !j.parent.isBone) return;           // the root (hips) does not turn this way
   e.preventDefault(); e.stopPropagation();
@@ -5944,7 +5983,7 @@ function renderTrack() {
 function refreshButtons() {
   $('#xray').classList.toggle('on', S.xray); $('#spin').classList.toggle('on', S.spin);
   document.querySelectorAll('[data-shade]').forEach((b) => b.classList.toggle('on', b.dataset.shade === S.shade));
-  document.querySelectorAll('[data-tool]').forEach((b) => b.classList.toggle('on', b.dataset.tool === S.tool));
+  document.querySelectorAll('[data-tool]').forEach((b) => b.classList.toggle('on', S.tool === 'pose' ? b.dataset.tool === (S.poseBtn || 'pose') : b.dataset.tool === S.tool));
   $('#sideBtn').classList.toggle('on', $('#side').classList.contains('open'));
   $('#ovBtn').classList.toggle('on', S.skel || S.xray || S.colliders || S.heat !== '');
   $('#play').innerHTML = S.playing ? ICON_PAUSE : ICON_PLAY;
@@ -5963,7 +6002,7 @@ $('#actsel').onchange = (e) => setAction(e.target.value || null);
 $('#speed').onchange = (e) => { S.speed = +e.target.value; };
 $('#notef').onclick = () => noteFrame();
 $('#noter').onclick = rangeNote;
-if (!cfg.notes) { $('#notebtns').style.display = 'none'; document.querySelectorAll('[data-tool=note],[data-tool=paint],[data-tool=bones],[data-tool=move],[data-tool=pose]').forEach((b) => { b.style.display = 'none'; }); }
+if (!cfg.notes) { $('#notebtns').style.display = 'none'; document.querySelectorAll('[data-tool=note],[data-tool=paint],[data-tool=bones],[data-tool=move],[data-tool=pose],[data-tool=posemove],[data-tool=poserot]').forEach((b) => { b.style.display = 'none'; }); }
 $('#play').onclick = () => { S.playing = !S.playing; refreshButtons(); pose(); };
 const stepF = (d) => { S.playing = false; const D = duration(); S.time = D ? ((S.time + d / fps()) % D + D) % D : 0; refreshButtons(); pose(); };
 const goEnd = (end) => { S.playing = false; const D = duration(); S.time = end && D ? Math.max(0, D - 1 / fps()) : 0; refreshButtons(); pose(); };
@@ -5986,6 +6025,7 @@ window.addEventListener('keydown', (e) => {
     if (k === 'r') { TC.setMode('rotate'); toolHint(); e.preventDefault(); return; }
     if (k === 'escape') { selectProp(null); e.preventDefault(); return; }
   }
+  if (S.tool === 'pose' && POSE.sel && k === 'escape') { selectPoseBone(null); e.preventDefault(); return; }
   if (S.tool === 'bones' && (k === 'delete' || k === 'backspace')) { const p = panels.find((q) => q.skEdit); if (p) deleteJoint(p); e.preventDefault(); return; }
   if (S.tool === 'paint') {
     if (k === '[' || k === ']') {
@@ -6005,7 +6045,7 @@ window.addEventListener('keydown', (e) => {
     'm': () => setTool(S.tool === 'measure' ? 'nav' : 'measure'),
     'n': () => cfg.notes && setTool(S.tool === 'note' ? 'nav' : 'note'), 'b': () => cfg.notes && setTool(S.tool === 'paint' ? 'nav' : 'paint'),
     'f': () => cfg.notes && noteFrame(), 'r': () => cfg.notes && rangeNote(),
-    'k': () => cfg.notes && setTool(S.tool === 'bones' ? 'nav' : 'bones'), 'p': () => cfg.notes && setTool(S.tool === 'pose' ? 'nav' : 'pose'), 'g': () => cfg.notes && setTool('move'),
+    'k': () => cfg.notes && setTool(S.tool === 'bones' ? 'nav' : 'bones'), 'p': () => cfg.notes && setTool(S.tool === 'pose' && S.poseBtn === 'pose' ? 'nav' : 'pose'), 'g': () => cfg.notes && setTool('move'),
     'escape': () => { if (S.range != null) { S.range = null; toolHint(); renderTrack(); } else setTool('nav'); document.querySelectorAll('.menu').forEach((m) => m.classList.remove('open')); },
     '1': () => preset('front'), '2': () => preset('side'), '3': () => preset('side'), '7': () => preset('top'), '4': () => preset('upper'), '5': () => preset('face'),
   }[k];
@@ -6074,7 +6114,7 @@ await Promise.all(panels.filter((p) => p.kind === 'model').map((p) => {
 fillBones(); colorJoints(); restorePins(); restoreEdits();
 // tools that need something to work on: Bones (a skeleton), Move (a prop)
 if (!panels.some((p) => p.ready && p.kind === 'model')) $('[data-tool=bones]').style.display = 'none';
-if (!panels.some((p) => p.ready && p.bones.length && p.clips.length)) $('[data-tool=pose]').style.display = 'none';
+if (!panels.some((p) => p.ready && p.bones.length && p.clips.length)) document.querySelectorAll('[data-tool=pose],[data-tool=posemove],[data-tool=poserot]').forEach((b) => { b.style.display = 'none'; });
 if (!panels.some((p) => p.ready && p.meshes.some((m) => !m.isSkinnedMesh))) $('[data-tool=move]').style.display = 'none';
 const names = actionNames();
 const wanted = cfg.action && names.find((x) => same(x, cfg.action));
@@ -6092,7 +6132,14 @@ window.HP_DEBUG = () => JSON.stringify({
     bone: q.bone, point: q.point, rest: q.rest, size: q.size, verts: q.verts ? Object.values(q.verts).reduce((a, v) => a + v.length, 0) : null, note: q.note })),
 });
 const cellPt = (i, fx, fy) => { const p = panels[i], r = p.cell.getBoundingClientRect(); return [p, r, r.left + fx * r.width, r.top + fy * r.height]; };
-window.HP_TEST = { POSE, poseDrag: (i, joint, dx, dy, shift) => { const p = panels[i], r = p.cell.getBoundingClientRect(); useCam(r); const b = p.boneByName.get(joint);
+window.HP_TEST = { rotateBone: (i, name, axis, deg, space) => { const p = panels[i], b = p.boneByName.get(name); setTool('poserot'); POSE.space = space || 'local'; selectPoseBone(b, p);
+    p.model.updateMatrixWorld(true); touchBone(p, b); const L0 = b.quaternion.clone(), W0 = b.getWorldQuaternion(new T.Quaternion());
+    const ax = new T.Vector3(...axis).normalize(), r = new T.Quaternion().setFromAxisAngle(ax, T.MathUtils.degToRad(deg));
+    if (POSE.space === 'local') b.quaternion.multiply(r); else { const pw = b.parent.getWorldQuaternion(new T.Quaternion()); b.quaternion.premultiply(pw.clone().invert().multiply(r).multiply(pw)); }
+    commitBoneRotate(p, b, L0, W0); },
+  boneWorldQ: (i, name) => { const p = panels[i]; p.model.updateMatrixWorld(true); const m3 = new T.Matrix4().extractRotation(p.toFile); const qf = new T.Quaternion().setFromRotationMatrix(m3);
+    return qf.multiply(p.boneByName.get(name).getWorldQuaternion(new T.Quaternion())).toArray().map((v) => +v.toFixed(5)); },
+  POSE, poseDrag: (i, joint, dx, dy, shift) => { const p = panels[i], r = p.cell.getBoundingClientRect(); useCam(r); const b = p.boneByName.get(joint);
     const v = b.getWorldPosition(new T.Vector3()).project(camera); const x = r.left + (v.x + 1) / 2 * r.width, y = r.top + (1 - v.y) / 2 * r.height;
     const g = $('#grid'); g.dispatchEvent(new PointerEvent('pointerdown', { clientX: x, clientY: y, pointerId: 1, bubbles: true, button: 0, buttons: 1, shiftKey: !!shift }));
     for (let k = 1; k <= 6; k++) stage.dispatchEvent(new PointerEvent('pointermove', { clientX: x + dx * k / 6, clientY: y + dy * k / 6, pointerId: 1, bubbles: true }));
