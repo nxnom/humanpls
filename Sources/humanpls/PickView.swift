@@ -571,7 +571,6 @@ struct PickRoot: View {
         if c == "[" { go(-1, proxy); return .handled }
         guard let s = currentSection else { return .ignored }
         if c == "0" { model.toggleRetry(s); return .handled }
-        if c == " " { model.quickLook(s); return .handled }
         if c.count == 1, let ch = c.uppercased().first, ch.isLetter,
            let it = s.items.first(where: { $0.key == String(ch) }) {
             model.toggle(s, it.key); return .handled
@@ -600,7 +599,7 @@ struct PickRoot: View {
                 }.controlSize(.small)
                 NoteField(placeholder: "Feedback for the agent (optional)", text: model.feedback, minLines: 1, maxLines: 4, files: model.feedbackFiles)
                 Button { if let s = currentSection { model.quickLook(s) } } label: { Image(systemName: "eye") }
-                    .keyboardShortcut("y", modifiers: .command).help("Quick Look (Space)").controlSize(.small)
+                    .keyboardShortcut("y", modifiers: .command).help("Quick Look (⌘Y)").controlSize(.small)
                 Button { model.finish(.copy) } label: {
                     Label("Copy answer", systemImage: "doc.on.doc")
                 }.keyboardShortcut("c", modifiers: [.command, .shift]).help("Copy the answer text and close this popup (⇧⌘C)")

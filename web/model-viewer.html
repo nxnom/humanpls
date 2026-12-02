@@ -54,7 +54,7 @@ select { padding: 1px 4px; }
 #grid { position: absolute; inset: 0; display: grid; gap: 2px; touch-action: none; }
 .cell { position: relative; overflow: hidden; outline: 1px solid var(--line); }
 .cell.media { background: #000; display: flex; align-items: center; justify-content: center; }
-.cell.media img, .cell.media video { max-width: 100%; max-height: 100%; object-fit: contain; pointer-events: none; }
+.cell.media img, .cell.media video { max-width: 100%; max-height: 100%; object-fit: contain; pointer-events: none; transform-origin: 0 0; }
 .turn { position: absolute; bottom: 6px; right: 6px; padding: 1px 7px; border-radius: 10px; background: rgba(0,0,0,.55); color: #fff; border: 0; font-size: 11px; z-index: 2; }
 .tag { position: absolute; top: 6px; left: 46px; padding: 2px 8px; border-radius: 10px; background: rgba(0,0,0,.55); color: #fff; font-weight: 600; pointer-events: none; max-width: calc(100% - 140px); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .status { position: absolute; left: 0; right: 0; bottom: 8px; text-align: center; color: #fff; text-shadow: 0 1px 2px #000; pointer-events: none; padding: 0 8px; }
@@ -256,7 +256,25 @@ const isTrackpad = (e) => {
   if (e.deltaX !== 0 || (e.wheelDeltaY && e.wheelDeltaY % 120 !== 0) || (e.deltaMode === 0 && Math.abs(e.deltaY) < 50 && !Number.isInteger(e.deltaY))) trackpadSeen = true;
   return trackpadSeen && !(e.wheelDeltaY && Math.abs(e.wheelDeltaY) >= 120 && e.wheelDeltaY % 120 === 0 && e.deltaX === 0);
 };
+// an image or video cell: wheel / pinch zooms IT (around the mouse), not the 3D view; drag pans; double-click resets
+function mediaZoom(cell, e) {
+  const el = cell.querySelector('img,video'); if (!el) return;
+  const z = cell.zoom || (cell.zoom = { s: 1, x: 0, y: 0 });
+  if (z.s === 1) { const er = el.getBoundingClientRect(); z.ox = er.left; z.oy = er.top; }   // the element's own top-left, unzoomed
+  const mx = e.clientX - z.ox, my = e.clientY - z.oy;          // the mouse in the element's coordinates
+  const k = Math.exp(-(e.ctrlKey ? e.deltaY * 0.01 : e.deltaY * 0.0025));
+  const s1 = Math.min(20, Math.max(1, z.s * k)), f = s1 / z.s;
+  z.x = mx - (mx - z.x) * f; z.y = my - (my - z.y) * f; z.s = s1;
+  if (z.s === 1) { z.x = 0; z.y = 0; }
+  applyMediaZoom(cell);
+}
+function applyMediaZoom(cell) {
+  const el = cell.querySelector('img,video'), z = cell.zoom; if (!el || !z) return;
+  el.style.transform = z.s === 1 ? '' : `translate(${z.x}px, ${z.y}px) scale(${z.s})`;
+}
 stage.addEventListener('wheel', (e) => {
+  const mcell = e.target.closest && e.target.closest('.cell.media');
+  if (mcell) { e.preventDefault(); e.stopPropagation(); mediaZoom(mcell, e); return; }
   if (!e.target.closest('#grid')) return;
   const pad = isTrackpad(e);
   if (e.shiftKey) { e.preventDefault(); e.stopPropagation(); panBy(-e.deltaX || 0, -e.deltaY, stage.clientHeight); return; }
@@ -274,6 +292,16 @@ function dragButton(el, onMove) {
   });
 }
 dragButton($('#panBtn'), (dx, dy) => panBy(dx, dy, stage.clientHeight));
+stage.addEventListener('pointerdown', (e) => {
+  const mcell = e.target.closest && e.target.closest('.cell.media'); if (!mcell) return;
+  e.preventDefault(); e.stopPropagation();
+  const z = mcell.zoom; if (!z || z.s === 1) return;
+  let lx = e.clientX, ly = e.clientY; stage.setPointerCapture(e.pointerId);
+  const mv = (ev) => { z.x += ev.clientX - lx; z.y += ev.clientY - ly; lx = ev.clientX; ly = ev.clientY; applyMediaZoom(mcell); };
+  const up = () => { stage.removeEventListener('pointermove', mv); stage.removeEventListener('pointerup', up); };
+  stage.addEventListener('pointermove', mv); stage.addEventListener('pointerup', up);
+}, { capture: true });
+stage.addEventListener('dblclick', (e) => { const mcell = e.target.closest && e.target.closest('.cell.media'); if (mcell && mcell.zoom) { mcell.zoom = { s: 1, x: 0, y: 0 }; applyMediaZoom(mcell); } });
 // ⌘ + drag (or middle-mouse drag) rotates the view in EVERY tool (paint, note, measure...), before the tool sees it
 stage.addEventListener('pointerdown', (e) => {
   if (!(e.metaKey || e.button === 1) || !e.target.closest('#grid')) return;

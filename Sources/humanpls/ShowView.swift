@@ -359,7 +359,6 @@ struct ShowRoot: View {
             if isTypingInTextField() { return .ignored }
             if k.characters.lowercased() == "m", let it = model.current, it.kind == .audio { model.addMark(it); return .handled }
             if k.characters.lowercased() == "f", model.comparePair != nil { model.showB.toggle(); return .handled }
-            if k.characters == " ", let it = model.current, it.kind != .video, it.kind != .audio, it.kind != .model { model.quickLook(); return .handled }
             return .ignored
         }
     }
