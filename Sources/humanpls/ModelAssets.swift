@@ -4920,7 +4920,9 @@ function nearestJoint(p, r, x, y) {
   return best;
 }
 const brushEl = $('#brush');
+let mouseAt = null;                        // last pointer position over the 3D view (to redraw the brush on [ ])
 function showBrush(x, y, erase) {
+  mouseAt = [x, y];
   brushEl.style.display = 'block'; brushEl.classList.toggle('erase', !!erase);
   Object.assign(brushEl.style, { width: S.brush * 2 + 'px', height: S.brush * 2 + 'px', left: x - S.brush + 'px', top: y - S.brush + 'px' });
 }
@@ -5509,7 +5511,11 @@ window.addEventListener('keydown', (e) => {
   if (e.ctrlKey) { const v = { '1': 'back', '3': 'left' }[k]; if (v) { preset(v); e.preventDefault(); } return; }
   if (e.altKey) { if (e.code === 'KeyZ') { $('#xray').click(); e.preventDefault(); } return; }
   if (S.tool === 'paint') {
-    if (k === '[' || k === ']') { S.brush = Math.max(4, Math.min(200, Math.round(S.brush * (k === ']' ? 1.25 : 0.8)))); toolHint(); e.preventDefault(); return; }
+    if (k === '[' || k === ']') {
+      S.brush = Math.max(4, Math.min(200, Math.round(S.brush * (k === ']' ? 1.25 : 0.8)))); toolHint();
+      if (mouseAt && brushEl.style.display !== 'none') showBrush(mouseAt[0], mouseAt[1], brushEl.classList.contains('erase'));   // resize now, not on the next move
+      e.preventDefault(); return;
+    }
     if (k === 'enter') { finishPaint(true); e.preventDefault(); return; }
     if (k === 'escape') { finishPaint(false); setTool('nav'); e.preventDefault(); return; }
   }
