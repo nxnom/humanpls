@@ -29,7 +29,9 @@ public struct Pin3D: Codable, Identifiable, Hashable, Sendable {
     public var point: [Double]?       // model units, x y z, in the pose of that frame
     public var rest: [Double]?        // the same spot in the rest pose (the same for every Action)
     public var size: [Double]?        // an area (a box dragged over the model): its size in the rest pose, x y z
-    public var verts: [String: [Int]]? // an area: its vertices, by mesh name (vertex order of the model as loaded)
+    public var verts: [String: [Int]]? // an area: its vertices, by mesh name (vertex order of the model as loaded), sorted
+    public var restG: [Double]?        // the rest spot (point, or area center) in the file's own coordinates (glTF, Y up)
+    public var restPts: [String: [[Double]]]? // an area: the rest position of each vertex in `verts`, same order, file coordinates
     public var note: String
     public init(id: String, uid: String? = nil, action: String? = nil, frame: Int? = nil, frameEnd: Int? = nil, bone: String? = nil,
                 point: [Double]? = nil, rest: [Double]? = nil, size: [Double]? = nil, verts: [String: [Int]]? = nil, note: String = "") {

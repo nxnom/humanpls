@@ -6,7 +6,10 @@ import CryptoKit
 ///
 /// {"version": 1, "model": "/abs/hero.glb", "model_sha256": "...", "landmarks": {"mouth": {"kind": "area", "id": "<uuid>",
 ///   "bone": "mixamorig:Head", "rest_center": [x, y, z], "rest_size": [w, h, d], "vertices": {"mesh": [12, 13]}, "noted_at": "Idle f30",
-///   "updated": "2026-12-01T10:00:00Z"}}}
+///   "rest_center_gltf": [x, y, z], "rest_points_gltf": {"mesh": [[x, y, z], ...]}, "updated": "2026-12-01T10:00:00Z"}}}
+/// rest_center / rest_size: the viewer's model space (feet at y = 0, centered). *_gltf: the file's own coordinates
+/// (glTF, Y up; in Blender (x, -z, y)), the bind pose of each vertex: the same whatever frame or view it was marked in,
+/// so a tool can also find the vertices by position in another export of the same model (the .blend, an FBX).
 public enum Landmarks {
     /// The landmark name of an area note: its text as a key ("Belt buckle" -> belt_buckle, "left eye" -> left_eye).
     /// Nothing is guessed: write "left eye" when the side matters. Empty -> nil.
@@ -67,6 +70,8 @@ public enum Landmarks {
             if let u = p.uid { m["id"] = u }
             if let b = p.bone { m["bone"] = b }
             if let v = p.verts { m["vertices"] = v.mapValues { $0.sorted() } }
+            if let g = p.restG { m["rest_center_gltf"] = g }
+            if let r = p.restPts { m["rest_points_gltf"] = r }   // the same order as vertices (sorted in the page)
             marks[n] = m
         }
         root["version"] = 1; root["model"] = model; root["model_sha256"] = sha; root["landmarks"] = marks

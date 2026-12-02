@@ -4601,7 +4601,17 @@ async function loadModel(p) {
     }
   });
   model.traverse((o) => { if (o.isBone && !boneSet.has(o)) { boneSet.add(o); bones.push(o); } });
-  meshes.forEach((m, mi) => { m.userData.hpName = m.name || 'mesh' + mi; });
+  meshes.forEach((m, mi) => { m.userData.hpName = m.name || 'mesh' + mi; m.updateMatrixWorld(true); m.userData.restWorld = m.matrixWorld.clone(); });
+  // the file's own coordinates (glTF scene space, before this page centers and scales the model)
+  const toFile = inner.matrixWorld.clone().invert(), wrapAtLoad = wrap.matrixWorld.clone();
+  // every vertex's rest position (the model is still in its rest pose here), through the same skinning as drawing,
+  // in the file's coordinates: marks keep these, whatever frame or view they are made in
+  { const v = new T.Vector3();
+    for (const m of meshes) {
+      const pos = m.geometry.attributes.position, arr = new Float32Array(pos.count * 3);
+      for (let k = 0; k < pos.count; k++) { m.getVertexPosition(k, v); v.applyMatrix4(m.matrixWorld).applyMatrix4(toFile); arr[k * 3] = v.x; arr[k * 3 + 1] = v.y; arr[k * 3 + 2] = v.z; }
+      m.userData.restFile = arr;
+    } }
 
   let verts = 0, faces = 0;
   for (const g of geos) { const pos = g.attributes.position; if (!pos) continue; verts += pos.count; faces += (g.index ? g.index.count : pos.count) / 3; }
@@ -4655,7 +4665,7 @@ async function loadModel(p) {
 
   const head = bones.find((b) => /head/i.test(b.name) && !/(top|end|nub)/i.test(b.name));
   Object.assign(p, {
-    ready: true, scene, wrap, model, rest, meshes, skinned, bones, mixer, clips: clipInfo, together, skelHelper, joints, marks,
+    ready: true, scene, wrap, model, rest, meshes, toFile, wrapAtLoad, skinned, bones, mixer, clips: clipInfo, together, skelHelper, joints, marks,
     restPos, restMat, heightUnits: h, headY: head ? head.getWorldPosition(new T.Vector3()).y : null,
     stats: { verts, faces, bones: bones.length, textures: [...textures.values()] },
     measurements: [], pending: null,
@@ -5121,7 +5131,7 @@ function finishPaint(keep) {
   if (!keep || !entries.length) return;
   const data = regionData(ses.p, entries);
   if (ses.pin) {                          // repaint of an existing note: same id and name, new area
-    const pin = ses.pin, old = { samples: pin.samples, verts: pin.verts, point: pin.point, rest: pin.rest, size: pin.size, bone: pin.bone };
+    const pin = ses.pin, old = { samples: pin.samples, verts: pin.verts, restPts: pin.restPts, restG: pin.restG, point: pin.point, rest: pin.rest, size: pin.size, bone: pin.bone };
     doAct({ redo() { Object.assign(pin, data); rebuildDot(pin); renderPin(pin); sendPins(); renderSide(); },
             undo() { Object.assign(pin, old); rebuildDot(pin); renderPin(pin); sendPins(); renderSide(); } });
     return;
@@ -5132,10 +5142,21 @@ function finishPaint(keep) {
   const c = new T.Vector3(...pin.point); ses.p.wrap.localToWorld(c); useCam(r); c.project(camera);
   addPin(pin, (c.x + 1) / 2 * r.width, (1 - c.y) / 2 * r.height);
 }
+// rest position of a vertex in the file's own coordinates (bind pose: the same whatever frame or view it was painted in)
+const r4 = (a) => +a.toFixed(4);
+function restFileVertex(p, m, k) { const a = m.userData.restFile; return [r4(a[k * 3]), r4(a[k * 3 + 1]), r4(a[k * 3 + 2])]; }
+function restFilePoint(p, rest) {          // a rest point in this page's model space -> the file's coordinates
+  if (!rest) return null;
+  const v = new T.Vector3(...rest).applyMatrix4(p.wrapAtLoad).applyMatrix4(p.toFile); return [r4(v.x), r4(v.y), r4(v.z)];
+}
 // an area note from a list of [mesh, vertexIndex]: its vertices, the bone that moves most of it, centers and size
 function regionData(p, entries) {
-  const v = new T.Vector3(), samples = [], count = new Map(), verts = {};
-  for (const [m, k] of entries) (verts[m.userData.hpName] ||= []).push(k);
+  const v = new T.Vector3(), samples = [], count = new Map(), verts = {}, restFile = {};
+  const byMesh = new Map();
+  for (const [m, k] of entries) { if (!byMesh.has(m)) byMesh.set(m, []); byMesh.get(m).push(k); }
+  for (const [m, ks] of byMesh) {            // sorted vertex numbers, and their rest positions in the same order
+    ks.sort((a, b) => a - b); verts[m.userData.hpName] = ks; restFile[m.userData.hpName] = ks.map((k) => restFileVertex(p, m, k));
+  }
   const step = Math.max(1, entries.length / 1500);
   for (let i = 0; i < entries.length; i += step) {
     const [m, k] = entries[Math.floor(i)];
@@ -5154,8 +5175,10 @@ function regionData(p, entries) {
   const now = box(samples.map((q) => [q.local.x, q.local.y, q.local.z]));
   const restPts = samples.filter((q) => q.rest).map((q) => q.rest);
   const rb = restPts.length ? box(restPts) : now;
+  const all = Object.values(restFile).flat(), fb = new T.Box3(); all.forEach((q) => fb.expandByPoint(new T.Vector3(...q)));
+  const fc = fb.getCenter(new T.Vector3());
   return { bone: main ? main[0] : null, point: rd(now.getCenter(new T.Vector3())), rest: rd(rb.getCenter(new T.Vector3())),
-           size: rd(rb.getSize(new T.Vector3())), samples, verts, boneObj: null, offset: null };
+           size: rd(rb.getSize(new T.Vector3())), samples, verts, restPts: restFile, restG: [r4(fc.x), r4(fc.y), r4(fc.z)], boneObj: null, offset: null };
 }
 function rebuildDot(pin) {
   if (pin.dot) { pin.p.marks.remove(pin.dot); pin.dot.geometry.dispose(); }
@@ -5207,6 +5230,7 @@ function noteClick(p, r, x, y) {
     point: [local.x, local.y, local.z].map((v) => +v.toFixed(3)), note: '', p, boneObj: bone,
     offset: bone ? bone.worldToLocal(hit.point.clone()) : local.clone(), fresh: true };
   pin.rest = bone ? restPoint(p, bone, pin.offset) : pin.point;
+  pin.restG = restFilePoint(p, pin.rest);
   rebuildDot(pin);
   addPin(pin, x - r.left, y - r.top);
 }
@@ -5333,7 +5357,7 @@ function sendPins() {
   const out = {};
   for (const q of pins) if (!q.fresh) (out[q.key] ||= []).push({ id: q.id, uid: q.uid, action: q.action ? actionLabel(q.action) : undefined, frame: q.action ? q.frame : undefined,
     frameEnd: q.action && q.frameEnd != null ? q.frameEnd : undefined, bone: q.bone || undefined, point: q.point || undefined,
-    rest: q.rest || undefined, size: q.size || undefined, verts: q.verts || undefined, note: q.note });
+    rest: q.rest || undefined, size: q.size || undefined, verts: q.verts || undefined, restG: q.restG || undefined, restPts: q.restPts || undefined, note: q.note });
   post({ type: 'pins', pins: out });
 }
 function restorePins() {                   // notes made before a reload (the file was written again, or reopened)
