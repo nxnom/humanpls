@@ -104,14 +104,30 @@ public struct PoseEdit: Codable, Hashable, Sendable {
     public var axis: [Double]
     public var angle: Double
     public var q: [Double]
-    public init(action: String, bone: String, frame: Int, scope: String, falloff: Int, axis: [Double], angle: Double, q: [Double]) {
+    public var mode: String?          // "move": the joint was moved to `target` (bones stretch); nil: turned
+    public var target: [Double]?      // move: where the joint went (file coordinates, at `frame`)
+    public var dpos: [Double]?        // move: the joint's offset in its parent's space (viewer)
+    public var kids: [PoseKid]?       // move: the offsets that keep the next joints in place (viewer)
+    public init(action: String, bone: String, frame: Int, scope: String, falloff: Int, axis: [Double], angle: Double, q: [Double],
+                mode: String? = nil, target: [Double]? = nil, dpos: [Double]? = nil, kids: [PoseKid]? = nil) {
         self.action = action; self.bone = bone; self.frame = frame; self.scope = scope; self.falloff = falloff; self.axis = axis; self.angle = angle; self.q = q
+        self.mode = mode; self.target = target; self.dpos = dpos; self.kids = kids
     }
     public var text: String {
         let when = scope == "clip" ? "\(action) all frames (measured f\(frame))" : "\(action) f\(frame)±\(falloff)"
+        if mode == "move", let t = target, t.count == 3 {
+            return String(format: "%@: joint %@ moved to (%.3f, %.3f, %.3f) (other joints stay, bones stretch)", when, bone, t[0], t[1], t[2])
+        }
         let a = axis.count == 3 ? String(format: "(%.2f, %.2f, %.2f)", axis[0], axis[1], axis[2]) : "?"
         return String(format: "%@: %@ turned %.1f° around %@", when, bone, angle, a)
     }
+}
+
+public struct PoseKid: Codable, Hashable, Sendable {
+    public var bone: String
+    public var dpos: [Double]
+    public var q: [Double]
+    public init(bone: String, dpos: [Double], q: [Double]) { self.bone = bone; self.dpos = dpos; self.q = q }
 }
 
 public struct ModelEdits: Codable, Hashable, Sendable {

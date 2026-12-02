@@ -563,7 +563,7 @@ function pose() {
   for (const p of panels) {
     // three.js writes an animated value only when it changed since its last write: put back what the Action set last time
     if (p.ready) for (const o of p.propEdited) { if (o.userData.base) o.userData.base.decompose(o.position, o.quaternion, o.scale); else { const r = p.restOf.get(o); if (r) { o.position.copy(r[1]); o.quaternion.copy(r[2]); o.scale.copy(r[3]); } } }
-    if (p.ready && p.poseTouched) for (const b of p.poseTouched) { if (b.userData.mixQ) b.quaternion.copy(b.userData.mixQ); }   // every bone ever posed (also after undo)
+    if (p.ready && p.poseTouched) for (const b of p.poseTouched) { if (b.userData.mixQ) b.quaternion.copy(b.userData.mixQ); if (b.userData.mixP) b.position.copy(b.userData.mixP); }   // every bone ever posed (also after undo)
     if (p.ready && currents(p).length) p.mixer.setTime(D > 0 ? S.time % D : 0);
     if (p.ready) applyPoseEdits(p, D);
     if (p.ready) for (const o of p.propEdited) {                 // the prop's own offset, on top of whatever the Action did
@@ -724,9 +724,9 @@ function toolHint() {
   } else if (S.tool === 'pose') {
     const p = panels.find((q) => q.ready && q.bones.length), n = p ? p.poseEdits.length : 0;
     h.innerHTML = !S.action ? `<b>Pose</b> · choose an Action first (the Action list below), then pause on a frame and drag a joint`
-      : `<b>Pose</b> · ${esc(actionLabel(S.action))} f${frameNow()} · <button id="ps-f" class="${POSE.scope === 'frame' ? 'on' : ''}">This frame</button> ± <input id="ps-n" type="number" min="0" max="60" value="${POSE.falloff}" style="width:44px"> <button id="ps-c" class="${POSE.scope === 'clip' ? 'on' : ''}">Whole clip</button> · ${n} edit${n === 1 ? '' : 's'} <button id="ps-x">Clear</button> <span class="hint">hand or foot: the arm or leg follows · shoulder joint: moves, the hand stays · other joints turn their bone · Shift: turn only · ⌘Z undo</span>`;
+      : `<b>Pose</b> <button id="ps-t" class="${POSE.mode === 'turn' ? 'on' : ''}" title="Turn: bones keep their length; a hand or foot pulls the arm or leg (IK)">Turn</button><button id="ps-m" class="${POSE.mode === 'move' ? 'on' : ''}" title="Move joint: the joint goes exactly where you drag, all other joints stay, the bones touching it stretch">Move joint</button> · ${esc(actionLabel(S.action))} f${frameNow()} · <button id="ps-f" class="${POSE.scope === 'frame' ? 'on' : ''}">This frame</button> ± <input id="ps-n" type="number" min="0" max="60" value="${POSE.falloff}" style="width:44px"> <button id="ps-c" class="${POSE.scope === 'clip' ? 'on' : ''}">Whole clip</button> · ${n} edit${n === 1 ? '' : 's'} <button id="ps-x">Clear</button> <span class="hint">${POSE.mode === 'move' ? 'drag a joint: only it moves, the bones touching it stretch' : 'hand or foot: the arm or leg follows · other joints turn their bone · Shift: one bone'} · ⌘Z undo</span>`;
     const bt = (id, f) => { const b = $(id); if (b) b.onclick = f; };
-    bt('#ps-f', () => { POSE.scope = 'frame'; toolHint(); }); bt('#ps-c', () => { POSE.scope = 'clip'; toolHint(); });
+    bt('#ps-f', () => { POSE.scope = 'frame'; toolHint(); }); bt('#ps-t', () => { POSE.mode = 'turn'; toolHint(); }); bt('#ps-m', () => { POSE.mode = 'move'; toolHint(); }); bt('#ps-c', () => { POSE.scope = 'clip'; toolHint(); });
     bt('#ps-x', () => { if (p) { const old = p.poseEdits.slice(); doAct({ redo() { p.poseEdits = []; pose(); sendEdits(); toolHint(); }, undo() { p.poseEdits = old; pose(); sendEdits(); toolHint(); } }); } });
     const ni = $('#ps-n'); if (ni) { ni.onkeydown = (e) => e.stopPropagation(); ni.onchange = () => { POSE.falloff = Math.max(0, Math.min(60, +ni.value || 0)); }; }
     h.classList.add('show');
@@ -750,10 +750,10 @@ function cellAt(x, y) {
   return [null, null];
 }
 function useCam(r) { camera.aspect = r.width / Math.max(1, r.height); camera.updateProjectionMatrix(); camera.updateMatrixWorld(); }
-function nearestJoint(p, r, x, y) {
+function nearestJoint(p, r, x, y, radius) {
   if (!p || !p.ready || !p.joints || !p.joints.visible) return null;
   useCam(r);
-  let best = null, bd = 9;
+  let best = null, bd = radius || 9;
   const v = new T.Vector3();
   for (const b of p.bones) {
     b.getWorldPosition(v).project(camera);
@@ -1290,7 +1290,7 @@ function placePins(p, r) {                 // a pin follows its bone; its label 
 
 // ---------- skeleton editor: joints in the rest pose; moved / added joints go back as rest positions (file coords) ----------
 const SK = { sel: null, prevAction: undefined };
-const POSE = { scope: 'frame', falloff: 6 };          // pose edits live in p.poseEdits: [{bone, action, frame, scope, falloff, q, axis, angle}]
+const POSE = { scope: 'frame', falloff: 6, mode: 'turn' };   // mode: turn (rigid bones) | move (a joint goes exactly there, bones stretch)          // pose edits live in p.poseEdits: [{bone, action, frame, scope, falloff, q, axis, angle}]
 function skelInit(p) {                       // name -> {name, parent, pos (model space, rest), orig, added}
   if (p.skEdit) return p.skEdit;
   const m = new Map();
@@ -1390,12 +1390,16 @@ function poseWeight(e, f) {
 function applyPoseEdits(p, D) {
   if (!p.poseEdits || !p.poseEdits.length) return;
   const f = S.action ? Math.round((D > 0 ? S.time % D : 0) * fps()) : 0, q = new T.Quaternion();
-  for (const e of p.poseEdits) { const b = p.boneByName.get(e.bone); if (b) { b.userData.mixQ = b.quaternion.clone(); (p.poseTouched ||= new Set()).add(b); } }   // the Action's value, before offsets
+  const touched = new Set();
+  for (const e of p.poseEdits) for (const n of [e.bone, ...(e.kids || []).map((k) => k.bone)]) { const b = p.boneByName.get(n); if (b) touched.add(b); }
+  for (const b of touched) { b.userData.mixQ = b.quaternion.clone(); b.userData.mixP = b.position.clone(); (p.poseTouched ||= new Set()).add(b); }   // the Action's values, before offsets
   for (const e of p.poseEdits) {
     if (e.action !== S.action) continue;
     const b = p.boneByName.get(e.bone); if (!b) continue;
     const w = poseWeight(e, f); if (w <= 0) continue;
     q.copy(qI).slerp(e.q, w); b.quaternion.multiply(q);
+    if (e.dpos) b.position.addScaledVector(e.dpos, w);
+    for (const k of e.kids || []) { const c = p.boneByName.get(k.bone); if (!c) continue; q.copy(qI).slerp(k.q, w); c.quaternion.multiply(q); c.position.addScaledVector(k.dpos, w); }
   }
   p.model.updateMatrixWorld(true);
 }
@@ -1406,54 +1410,57 @@ function poseEdit(p, bone, Rw, q) {          // one edit from a world turn (Rw) 
   const axis = [Rf.x / s, Rf.y / s, Rf.z / s].map((v) => +(Rf.w < 0 ? -v : v).toFixed(5));
   return { bone: bone.name, action: S.action, frame: frameNow(), scope: POSE.scope, falloff: POSE.falloff, q: q.clone(), axis, angle: +T.MathUtils.radToDeg(ang).toFixed(2) };
 }
-function addPoseEdits(p, eds) {                // one undo step, also for the two bones of an IK drag
-  doAct({ redo() { p.poseEdits.push(...eds); pose(); sendEdits(); toolHint(); },
-          undo() { p.poseEdits = p.poseEdits.filter((x) => !eds.includes(x)); pose(); sendEdits(); toolHint(); } });
+function touchBone(p, b) {
+  const used = p.poseEdits.some((x) => x.bone === b.name || (x.kids || []).some((k) => k.bone === b.name));
+  if (!used) { b.userData.mixQ = b.quaternion.clone(); b.userData.mixP = b.position.clone(); }
+  (p.poseTouched ||= new Set()).add(b);
 }
-// the shoulder joint (…Arm under …Shoulder): moving it turns the collarbone and keeps the wrist and the hand where they are
-const childNamed = (b, re) => b.children.find((c) => c.isBone && re.test(c.name));
-const isShoulderJoint = (j) => /Arm$/.test(j.name) && !/ForeArm$/.test(j.name) && j.parent && j.parent.isBone && /Shoulder$/.test(j.parent.name)
-  && childNamed(j, /ForeArm$/) && childNamed(childNamed(j, /ForeArm$/), /Hand$/);
-function startShoulder(p, r, j, e) {
-  const clav = j.parent, upper = j, fore = childNamed(j, /ForeArm$/), hand = childNamed(fore, /Hand$/);
+// Move joint: the joint goes exactly to the spot; its parent and every other joint stay. The bone that starts at the
+// joint re-aims at its next joint (and so gets longer or shorter); its children keep their place and direction.
+function startMove(p, r, j, e) {
   p.model.updateMatrixWorld(true);
   const wp = (b) => b.getWorldPosition(new T.Vector3()), wq = (b) => b.getWorldQuaternion(new T.Quaternion());
-  const C0 = wp(clav), A0 = wp(upper), E0 = wp(fore), W0 = wp(hand);
-  const WC0 = wq(clav), WU0 = wq(upper), WF0 = wq(fore), WH0 = wq(hand);
-  const L0 = [clav, upper, fore, hand].map((b) => b.quaternion.clone());
-  [clav, upper, fore, hand].forEach((b, i) => { if (!p.poseEdits.some((x) => x.bone === b.name)) b.userData.mixQ = L0[i].clone(); (p.poseTouched ||= new Set()).add(b); });
-  const a = E0.distanceTo(A0), bl = W0.distanceTo(E0);
-  let n = new T.Vector3().subVectors(E0, A0).cross(new T.Vector3().subVectors(W0, A0));
-  if (n.lengthSq() < 1e-10) n = camera.getWorldDirection(new T.Vector3()); n.normalize();
-  const side = Math.sign(new T.Vector3().crossVectors(n, new T.Vector3().subVectors(W0, A0).normalize()).dot(new T.Vector3().subVectors(E0, A0))) || 1;
+  const kids = j.children.filter((c) => c.isBone);
+  const J0 = wp(j), Lb0 = j.quaternion.clone(), Pb0 = j.position.clone(), Wb0 = wq(j);
+  const KW = kids.map((c) => ({ c, pos: wp(c), q: wq(c), L: c.quaternion.clone(), P: c.position.clone() }));
+  [j, ...kids].forEach((b) => touchBone(p, b));
   const plane = (x, y) => { useCam(r); ray.setFromCamera(new T.Vector2((x - r.left) / r.width * 2 - 1, -((y - r.top) / r.height) * 2 + 1), camera);
-    const pl = new T.Plane().setFromNormalAndCoplanarPoint(camera.getWorldDirection(new T.Vector3()), A0); return ray.ray.intersectPlane(pl, new T.Vector3()); };
-  const start = plane(e.clientX, e.clientY) || A0.clone();
+    const pl = new T.Plane().setFromNormalAndCoplanarPoint(camera.getWorldDirection(new T.Vector3()), J0); return ray.ray.intersectPlane(pl, new T.Vector3()); };
+  const start = plane(e.clientX, e.clientY) || J0.clone();
   let res = null;
   const mv = (ev) => {
     const pt = plane(ev.clientX, ev.clientY); if (!pt) return;
-    const tgt = A0.clone().add(pt.sub(start));
-    const R0 = new T.Quaternion().setFromUnitVectors(new T.Vector3().subVectors(A0, C0).normalize(), new T.Vector3().subVectors(tgt, C0).normalize());
-    const A1 = C0.clone().add(new T.Vector3().subVectors(A0, C0).applyQuaternion(R0));
-    const toW = new T.Vector3().subVectors(W0, A1), d = Math.min(a + bl - 1e-4, Math.max(Math.abs(a - bl) + 1e-4, toW.length()));
-    const dir = toW.normalize(), x = (a * a - bl * bl + d * d) / (2 * d), h = Math.sqrt(Math.max(0, a * a - x * x));
-    const E1 = A1.clone().addScaledVector(dir, x).addScaledVector(new T.Vector3().crossVectors(n, dir).normalize().multiplyScalar(side), h);
-    const W1 = A1.clone().addScaledVector(dir, d);
-    const R1 = new T.Quaternion().setFromUnitVectors(new T.Vector3().subVectors(E0, A0).applyQuaternion(R0).normalize(), new T.Vector3().subVectors(E1, A1).normalize());
-    const R10 = R1.clone().multiply(R0);
-    const R2 = new T.Quaternion().setFromUnitVectors(new T.Vector3().subVectors(W0, E0).applyQuaternion(R10).normalize(), new T.Vector3().subVectors(W1, E1).normalize());
-    const R210 = R2.clone().multiply(R10), Rh = R210.clone().invert();       // the hand keeps its direction
-    const loc = (W0q, Rpre, R) => { const w = Rpre.clone().multiply(W0q); return w.clone().invert().multiply(R).multiply(w); };
-    const qC = loc(WC0, new T.Quaternion(), R0), qU = loc(WU0, R0, R1), qF = loc(WF0, R10, R2), qH = loc(WH0, R210, Rh);
-    clav.quaternion.copy(L0[0]).multiply(qC); upper.quaternion.copy(L0[1]).multiply(qU); fore.quaternion.copy(L0[2]).multiply(qF); hand.quaternion.copy(L0[3]).multiply(qH);
+    const Tg = J0.clone().add(pt.sub(start));
+    const par = j.parent; par.updateMatrixWorld(true);
+    const dpos = par.worldToLocal(Tg.clone()).sub(par.worldToLocal(J0.clone()));
+    j.position.copy(Pb0).add(dpos);
+    let qB = new T.Quaternion();
+    if (KW.length === 1) {                                   // aim at the next joint, which stays where it is
+      const E0 = KW[0].pos, Rb = new T.Quaternion().setFromUnitVectors(E0.clone().sub(J0).normalize(), E0.clone().sub(Tg).normalize());
+      qB = Wb0.clone().invert().multiply(Rb).multiply(Wb0);
+    }
+    j.quaternion.copy(Lb0).multiply(qB); j.updateMatrixWorld(true);
+    const Wb1 = wq(j), kd = [];
+    for (const k of KW) {                                    // children: same place, same direction in the world
+      const lp = j.worldToLocal(k.pos.clone()), lq = Wb1.clone().invert().multiply(k.q);
+      const dp = lp.clone().sub(k.P), dq = k.L.clone().invert().multiply(lq);
+      k.c.position.copy(k.P).add(dp); k.c.quaternion.copy(k.L).multiply(dq); kd.push({ bone: k.c.name, dpos: dp, q: dq });
+    }
     p.model.updateMatrixWorld(true);
-    res = [[clav, R0, qC], [upper, R1, qU], [fore, R2, qF], [hand, Rh, qH]];
+    res = { Tg, dpos, qB, kd };
   };
   const up = () => {
     stage.removeEventListener('pointermove', mv); stage.removeEventListener('pointerup', up);
-    if (res) addPoseEdits(p, res.map(([b, R, q]) => poseEdit(p, b, R, q)));
+    if (!res) return;
+    const tf = res.Tg.clone().applyMatrix4(p.toFile);
+    addPoseEdits(p, [{ mode: 'move', bone: j.name, action: S.action, frame: frameNow(), scope: POSE.scope, falloff: POSE.falloff,
+      q: res.qB, dpos: res.dpos, kids: res.kd, target: [tf.x, tf.y, tf.z].map((v) => +v.toFixed(5)), axis: [0, 0, 0], angle: 0 }]);
   };
   stage.addEventListener('pointermove', mv); stage.addEventListener('pointerup', up);
+}
+function addPoseEdits(p, eds) {                // one undo step, also for the two bones of an IK drag
+  doAct({ redo() { p.poseEdits.push(...eds); pose(); sendEdits(); toolHint(); },
+          undo() { p.poseEdits = p.poseEdits.filter((x) => !eds.includes(x)); pose(); sendEdits(); toolHint(); } });
 }
 const isIKEnd = (j) => /(Hand|Foot)$/.test(j.name) && j.parent && j.parent.isBone && j.parent.parent && j.parent.parent.isBone;
 // drag a hand (or foot) to a spot: the shoulder and the elbow (hip and knee) turn so it reaches it; the elbow keeps
@@ -1495,12 +1502,12 @@ function startIK(p, r, j, e) {
 stage.addEventListener('pointerdown', (e) => {
   if (S.tool !== 'pose' || e.button !== 0 || e.metaKey || !e.target.closest('#grid') || !S.action) return;
   const [p, r] = cellAt(e.clientX, e.clientY); if (!p || !p.ready || !p.bones.length) return;
-  const j = nearestJoint(p, r, e.clientX, e.clientY);
+  const j = nearestJoint(p, r, e.clientX, e.clientY, 12);
+  if (j && POSE.mode === 'move') { e.preventDefault(); e.stopPropagation(); if (S.playing) { S.playing = false; refreshButtons(); } startMove(p, r, j, e); return; }
   if (!j || !j.parent || !j.parent.isBone) return;           // the root (hips) does not turn this way
   e.preventDefault(); e.stopPropagation();
   if (S.playing) { S.playing = false; refreshButtons(); }
   if (isIKEnd(j) && !e.shiftKey) { startIK(p, r, j, e); return; }
-  if (isShoulderJoint(j) && !e.shiftKey) { startShoulder(p, r, j, e); return; }
   const par = j.parent; p.model.updateMatrixWorld(true);
   const pivot = par.getWorldPosition(new T.Vector3()), J0 = j.getWorldPosition(new T.Vector3());
   const L0 = par.quaternion.clone(), Wp0 = par.getWorldQuaternion(new T.Quaternion());
@@ -1564,7 +1571,9 @@ function sendEdits() {
     if (!p.ready) continue;
     const e = { joints: [], props: [], poses: [] };
     for (const pe of p.poseEdits || []) e.poses.push({ action: actionLabel(pe.action), bone: pe.bone, frame: pe.frame, scope: pe.scope, falloff: pe.falloff,
-      axis: pe.axis, angle: pe.angle, q: [pe.q.x, pe.q.y, pe.q.z, pe.q.w].map((v) => +v.toFixed(6)) });
+      axis: pe.axis, angle: pe.angle, q: [pe.q.x, pe.q.y, pe.q.z, pe.q.w].map((v) => +v.toFixed(6)),
+      mode: pe.mode || undefined, target: pe.target || undefined, dpos: pe.dpos ? pe.dpos.toArray().map((v) => +v.toFixed(6)) : undefined,
+      kids: pe.kids ? pe.kids.map((k) => ({ bone: k.bone, dpos: k.dpos.toArray().map((v) => +v.toFixed(6)), q: [k.q.x, k.q.y, k.q.z, k.q.w].map((v) => +v.toFixed(6)) })) : undefined });
     if (p.skEdit) for (const j of p.skEdit.values()) if (jointMoved(j)) e.joints.push({ name: j.name, parent: j.parent || undefined, added: j.added || undefined,
       from: j.orig ? restFilePoint(p, [j.orig.x, j.orig.y, j.orig.z]) : undefined, to: restFilePoint(p, [j.pos.x, j.pos.y, j.pos.z]) });
     for (const o of p.propEdited) {
@@ -1592,7 +1601,8 @@ function restoreEdits() {                       // edits made before a reload or
         else if (p.skEdit.has(j.name)) p.skEdit.get(j.name).pos.copy(fileToModel(p, j.to));
       }
     }
-    for (const pe of e.poses || []) p.poseEdits.push({ ...pe, action: pe.action === 'All animations' ? ALL : pe.action, q: new T.Quaternion(...pe.q) });
+    for (const pe of e.poses || []) p.poseEdits.push({ ...pe, action: pe.action === 'All animations' ? ALL : pe.action, q: new T.Quaternion(...pe.q),
+      dpos: pe.dpos ? new T.Vector3(...pe.dpos) : undefined, kids: pe.kids ? pe.kids.map((k) => ({ bone: k.bone, dpos: new T.Vector3(...k.dpos), q: new T.Quaternion(...k.q) })) : undefined });
     for (const pe of e.props || []) {
       const m = p.meshes.find((x) => x.userData.propName === pe.object || x.userData.hpName === pe.object); if (!m) continue;
       const o = propRoot(m), q = new T.Quaternion().setFromEuler(new T.Euler(...pe.rotate.map((a) => T.MathUtils.degToRad(a)), 'XYZ'));

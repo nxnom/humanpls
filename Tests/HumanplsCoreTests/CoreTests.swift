@@ -337,6 +337,8 @@ final class CoreTests: XCTestCase {
         XCTAssertEqual(f.text, "Wave f8±6: mixamorigRightArm turned 55.3° around (-0.65, -0.45, -0.61)")
         let c = PoseEdit(action: "Wave", bone: "mixamorigRightArm", frame: 8, scope: "clip", falloff: 6, axis: [1, 0, 0], angle: 20, q: [0.17, 0, 0, 0.98])
         XCTAssertEqual(c.text, "Wave all frames (measured f8): mixamorigRightArm turned 20.0° around (1.00, 0.00, 0.00)")
+        let m = PoseEdit(action: "Wave", bone: "mixamorigRightArm", frame: 9, scope: "frame", falloff: 6, axis: [0, 0, 0], angle: 0, q: [0, 0, 0, 1], mode: "move", target: [-0.27, 0.42, 0.08])
+        XCTAssertEqual(m.text, "Wave f9±6: joint mixamorigRightArm moved to (-0.270, 0.420, 0.080) (other joints stay, bones stretch)")
     }
 
     func testRangeNoteText() {
