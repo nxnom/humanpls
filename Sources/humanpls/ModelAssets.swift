@@ -5693,7 +5693,7 @@ window.HP_DEBUG = () => JSON.stringify({
     bone: q.bone, point: q.point, rest: q.rest, size: q.size, verts: q.verts ? Object.values(q.verts).reduce((a, v) => a + v.length, 0) : null, note: q.note })),
 });
 const cellPt = (i, fx, fy) => { const p = panels[i], r = p.cell.getBoundingClientRect(); return [p, r, r.left + fx * r.width, r.top + fy * r.height]; };
-window.HP_TEST = { cam: () => camera.position.toArray().map((v) => +v.toFixed(3)), setAction, preset, togglePick, S, applyLookAll, refreshButtons, setTool, setShade, undo, redo, toggleSide, ALL,
+window.HP_TEST = { toFile: (i, pt) => restFilePoint(panels[i], pt), cam: () => camera.position.toArray().map((v) => +v.toFixed(3)), setAction, preset, togglePick, S, applyLookAll, refreshButtons, setTool, setShade, undo, redo, toggleSide, ALL,
   measureAt: (i, fx1, fy1, fx2, fy2) => { const [p, r, x1, y1] = cellPt(i, fx1, fy1), [, , x2, y2] = cellPt(i, fx2, fy2); measureClick(p, r, x1, y1); measureClick(p, r, x2, y2); },
   pins, place: () => panels.forEach((p) => { if (!p.ready) return; const r = p.cell.getBoundingClientRect(); useCam(r); placePins(p, r); }),
   noteAt: (i, fx, fy, text) => { const [p, r, x, y] = cellPt(i, fx, fy); noteClick(p, r, x, y); if (editing) { editing.inp.value = text; commitEdit(); } },
