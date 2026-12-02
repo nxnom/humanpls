@@ -4937,7 +4937,7 @@ function setTool(t) {
   S.tool = t; S.measure = t === 'measure'; S.note = t === 'note';
   if (t === 'bones' && !wasBones) {                  // the skeleton is edited in the rest pose
     SK.prevAction = S.action; if (S.action) setAction(null); S.playing = false;
-    for (const p of panels) if (p.ready && p.bones.length) skelInit(p);
+    for (const p of panels) if (p.ready && p.kind === 'model') skelInit(p);
   }
   panels.forEach((p) => { if (p.ready) { skelDraw(p); applyLook(p); } });
   controls.mouseButtons.LEFT = t === 'pan' ? MOUSE.PAN : t === 'paint' ? null : MOUSE.ROTATE;
@@ -4955,7 +4955,8 @@ function toolHint() {
     h.classList.add('show');
   } else if (S.tool === 'bones') {
     const p = panels.find((q) => q.skEdit), n = p ? skelChanges(p) : 0;
-    h.innerHTML = `<b>Bones</b> (rest pose) · ${SK.sel ? 'selected <b>' + esc(SK.sel) + '</b> · ' : ''}${n} change${n === 1 ? '' : 's'} · <span class="hint">drag a joint · click selects · Shift+click adds a joint under it · Delete removes an added one · ⌘Z undo</span>`;
+    h.innerHTML = p && !p.skEdit.size ? `<b>Bones</b> · no skeleton yet: <b>Shift+click</b> to place the first joint (hips), then select a joint and Shift+click to add the next one under it`
+      : `<b>Bones</b> (rest pose) · ${SK.sel ? 'selected <b>' + esc(SK.sel) + '</b> · ' : ''}${n} change${n === 1 ? '' : 's'} · <span class="hint">drag a joint · click selects · Shift+click adds a joint under it (no selection: a new root) · Delete removes an added one · ⌘Z undo</span>`;
     h.classList.add('show');
   } else if (S.tool === 'move') {
     h.innerHTML = PROP.obj ? `<b>Move</b> <b>${esc(PROP.obj.name || PROP.obj.userData.propName || 'prop')}</b> · <button id="tc-t" class="${TC && TC.mode === 'translate' ? 'on' : ''}">Move G</button><button id="tc-r" class="${TC && TC.mode === 'rotate' ? 'on' : ''}">Rotate R</button><button id="tc-x">Reset</button> <span class="hint">kept on every frame · Esc deselects · ⌘Z undo</span>`
@@ -5589,13 +5590,15 @@ stage.addEventListener('pointerdown', (e) => {
   if (S.tool !== 'bones' || e.button !== 0 || e.metaKey || !e.target.closest('#grid')) return;
   const [p, r] = cellAt(e.clientX, e.clientY); if (!p || !p.ready || !p.skEdit) return;
   const j = skelJointAt(p, r, e.clientX, e.clientY);
-  if (e.shiftKey && SK.sel && !j) {           // Shift+click: a new joint under the selected one
+  if (e.shiftKey && !j) {                     // Shift+click: a new joint under the selected one (or a first joint, no parent)
     e.preventDefault(); e.stopPropagation();
-    const par = p.skEdit.get(SK.sel), q = planePoint(p, r, e.clientX, e.clientY, par.pos); if (!q) return;
-    askName(p, e.clientX - r.left, e.clientY - r.top, par.name.replace(/^mixamorig:?/, '') + '_end', (name) => addJoint(p, par.name, q, name));
+    const par = SK.sel ? p.skEdit.get(SK.sel) : null;
+    const q = planePoint(p, r, e.clientX, e.clientY, par ? par.pos : new T.Vector3(0, p.heightUnits / 2, 0)); if (!q) return;
+    const def = par ? par.name.replace(/^mixamorig:?/, '') + '_end' : p.skEdit.size ? 'root_2' : 'hips';
+    askName(p, e.clientX - r.left, e.clientY - r.top, def, (name) => addJoint(p, par ? par.name : null, q, name));
     return;
   }
-  if (!j) return;                              // empty space: orbit as usual
+  if (!j) { if (SK.sel && !e.shiftKey) { SK.sel = null; skelDraw(p); toolHint(); } return; }   // empty space: deselect, orbit as usual
   e.preventDefault(); e.stopPropagation();
   SK.sel = j.name; skelDraw(p); toolHint();
   const start = j.pos.clone(); let moved = false;
@@ -5899,7 +5902,7 @@ await Promise.all(panels.filter((p) => p.kind === 'model').map((p) => {
 }));
 fillBones(); colorJoints(); restorePins(); restoreEdits();
 // tools that need something to work on: Bones (a skeleton), Move (a prop)
-if (!panels.some((p) => p.ready && p.bones.length)) $('[data-tool=bones]').style.display = 'none';
+if (!panels.some((p) => p.ready && p.kind === 'model')) $('[data-tool=bones]').style.display = 'none';
 if (!panels.some((p) => p.ready && p.meshes.some((m) => !m.isSkinnedMesh))) $('[data-tool=move]').style.display = 'none';
 const names = actionNames();
 const wanted = cfg.action && names.find((x) => same(x, cfg.action));
