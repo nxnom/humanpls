@@ -316,6 +316,12 @@ final class CoreTests: XCTestCase {
         XCTAssertEqual(Landmarks.names([Pin3D(id: "9", action: "Walk", frame: 3, note: "frame only")]), [])   // no spot: not a landmark
     }
 
+    func testNoteOnAProp() {
+        var p = Pin3D(id: "1", action: "Walk", frame: 9, point: [0.1, 0.4, 0.1], rest: [0.1, 0.4, 0.1], note: "strap joins here")
+        p.object = "bag_body"
+        XCTAssertEqual(p.text, "Walk f9 on bag_body (0.100, 0.400, 0.100) rest (0.100, 0.400, 0.100) \"strap joins here\"")
+    }
+
     func testRangeNoteText() {
         XCTAssertEqual(Pin3D(id: "1", action: "Walk", frame: 10, frameEnd: 25, note: "bag goes into the leg").text, "Walk f10–f25 \"bag goes into the leg\"")
         XCTAssertEqual(Pin3D(id: "2", action: "Walk", frame: 4, note: "x").text, "Walk f4 \"x\"")

@@ -69,6 +69,7 @@ public enum Landmarks {
             if let z = p.size { m["rest_size"] = z }
             if let u = p.uid { m["id"] = u }
             if let b = p.bone { m["bone"] = b }
+            if let o = p.object { m["object"] = o }
             if let v = p.verts { m["vertices"] = v.mapValues { $0.sorted() } }
             if let g = p.restG { m["rest_center_gltf"] = g }
             if let r = p.restPts { m["rest_points_gltf"] = r }   // the same order as vertices (sorted in the page)

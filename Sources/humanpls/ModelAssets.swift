@@ -4624,7 +4624,12 @@ async function loadModel(p) {
     }
   });
   model.traverse((o) => { if (o.isBone && !boneSet.has(o)) { boneSet.add(o); bones.push(o); } });
-  meshes.forEach((m, mi) => { m.userData.hpName = m.name || 'mesh' + mi; m.updateMatrixWorld(true); m.userData.restWorld = m.matrixWorld.clone(); });
+  meshes.forEach((m, mi) => {
+    m.userData.hpName = m.name || 'mesh' + mi; m.updateMatrixWorld(true); m.userData.restWorld = m.matrixWorld.clone();
+    // a prop made of several parts (one per material) is a named group: notes use the group's name ("bag_body")
+    const par = m.parent;
+    m.userData.propName = par && par.isGroup && par.name && par.name !== 'Scene' && par !== model && !par.isBone && par.children.every((c) => c.isMesh) ? par.name : m.userData.hpName;
+  });
   // the file's own coordinates (glTF scene space, before this page centers and scales the model)
   const toFile = inner.matrixWorld.clone().invert(), wrapAtLoad = wrap.matrixWorld.clone();
   // every vertex's rest position (the model is still in its rest pose here), through the same skinning as drawing,
@@ -5187,10 +5192,10 @@ function regionData(p, entries) {
     let bone = null;
     const g = m.geometry, si = g.attributes.skinIndex, sw = g.attributes.skinWeight;
     if (m.isSkinnedMesh && si) { let bw = 0, bj = -1; for (let c = 0; c < 4; c++) { const w = sw.getComponent(k, c); if (w > bw) { bw = w; bj = si.getComponent(k, c); } } bone = bj >= 0 ? m.skeleton.bones[bj] : null; }
-    if (!bone) bone = hitBone(p, { object: {}, point: v.clone() });
+    if (!bone) bone = m.isSkinnedMesh ? hitBone(p, { object: {}, point: v.clone() }) : m;      // a prop: the object itself
     const smp = { bone, offset: bone ? bone.worldToLocal(v.clone()) : p.wrap.worldToLocal(v.clone()), local: p.wrap.worldToLocal(v.clone()) };
     smp.rest = bone ? restPoint(p, bone, smp.offset) : null;
-    samples.push(smp); if (bone) count.set(bone.name, (count.get(bone.name) || 0) + 1);
+    samples.push(smp); if (bone) { const k2 = bone.isBone ? 'b:' + bone.name : 'o:' + (bone.userData.propName || bone.userData.hpName); count.set(k2, (count.get(k2) || 0) + 1); }
   }
   const main = [...count.entries()].sort((a, b) => b[1] - a[1])[0];
   const box = (pts) => { const b = new T.Box3(); pts.forEach((q) => b.expandByPoint(new T.Vector3(...q))); return b; };
@@ -5200,7 +5205,8 @@ function regionData(p, entries) {
   const rb = restPts.length ? box(restPts) : now;
   const all = Object.values(restFile).flat(), fb = new T.Box3(); all.forEach((q) => fb.expandByPoint(new T.Vector3(...q)));
   const fc = fb.getCenter(new T.Vector3());
-  return { bone: main ? main[0] : null, point: rd(now.getCenter(new T.Vector3())), rest: rd(rb.getCenter(new T.Vector3())),
+  const mk = main ? main[0] : '';
+  return { bone: mk.startsWith('b:') ? mk.slice(2) : null, object: mk.startsWith('o:') ? mk.slice(2) : null, point: rd(now.getCenter(new T.Vector3())), rest: rd(rb.getCenter(new T.Vector3())),
            size: rd(rb.getSize(new T.Vector3())), samples, verts, restPts: restFile, restG: [r4(fc.x), r4(fc.y), r4(fc.z)], boneObj: null, offset: null };
 }
 function rebuildDot(pin) {
@@ -5235,8 +5241,16 @@ function hitBone(p, hit) {                 // the bone that moves this spot most
   for (const b of p.bones || []) { const d = b.getWorldPosition(v).distanceTo(hit.point); if (d < bd) { bd = d; best = b; } }
   return best;
 }
-function restPoint(p, bone, offset) {     // the spot in the rest pose, model units, rounded
-  const m = bone && p.restMat && p.restMat.get(bone.name);
+// a note's anchor: the bone that moves the spot (on a skinned body), or the prop object itself (a bag, a strap...)
+function hitAnchor(p, hit) { return hit.object && hit.object.isMesh && !hit.object.isSkinnedMesh ? hit.object : hitBone(p, hit); }
+const anchorFields = (a) => a && a.isBone ? { bone: a.name, object: null } : a ? { bone: null, object: a.userData.propName || a.userData.hpName } : { bone: null, object: null };
+function anchorRestMat(p, a) {
+  if (!a) return null;
+  if (a.isBone) return p.restMat && p.restMat.get(a.name);
+  return a.userData.restWorld ? p.wrapAtLoad.clone().invert().multiply(a.userData.restWorld) : null;
+}
+function restPoint(p, bone, offset) {     // the spot in the rest pose, model units, rounded (bone or prop anchor)
+  const m = anchorRestMat(p, bone);
   if (!m) return null;
   const v = offset.clone().applyMatrix4(m);
   return [v.x, v.y, v.z].map((a) => +a.toFixed(3));
@@ -5248,15 +5262,15 @@ function surfaceAt(p, r, x, y) {
   for (const m of p.meshes) { m.geometry.boundingSphere = null; if (m.isSkinnedMesh) m.computeBoundingSphere(); }
   const hit = ray.intersectObjects(p.meshes, false)[0];
   if (!hit) return null;
-  const bone = hitBone(p, hit), local = p.wrap.worldToLocal(hit.point.clone());
+  const bone = hitAnchor(p, hit), local = p.wrap.worldToLocal(hit.point.clone());
   const offset = bone ? bone.worldToLocal(hit.point.clone()) : local.clone();
   const rest = bone ? restPoint(p, bone, offset) : [local.x, local.y, local.z].map((v) => +v.toFixed(3));
   return { bone, offset, rest, restG: restFilePoint(p, rest), point: [local.x, local.y, local.z].map((v) => +v.toFixed(3)) };
 }
 // drag a point note to a new spot: it keeps its text (and its id); undoable
 function movePinTo(pin, s) {
-  const old = { bone: pin.bone, boneObj: pin.boneObj, offset: pin.offset, point: pin.point, rest: pin.rest, restG: pin.restG, action: pin.action, frame: pin.frame };
-  const now = { bone: s.bone ? s.bone.name : null, boneObj: s.bone, offset: s.offset, point: s.point, rest: s.rest, restG: s.restG, action: S.action, frame: frameNow() };
+  const old = { bone: pin.bone, object: pin.object, boneObj: pin.boneObj, offset: pin.offset, point: pin.point, rest: pin.rest, restG: pin.restG, action: pin.action, frame: pin.frame };
+  const now = { ...anchorFields(s.bone), boneObj: s.bone, offset: s.offset, point: s.point, rest: s.rest, restG: s.restG, action: S.action, frame: frameNow() };
   doAct({ redo() { Object.assign(pin, now); renderAllPins(); sendPins(); }, undo() { Object.assign(pin, old); renderAllPins(); sendPins(); } });
 }
 function startPinDrag(pin, e) {
@@ -5282,9 +5296,9 @@ function noteClick(p, r, x, y) {
   for (const m of p.meshes) { m.geometry.boundingSphere = null; if (m.isSkinnedMesh) m.computeBoundingSphere(); }
   const hit = ray.intersectObjects(p.meshes, false)[0];
   if (!hit) return;
-  const bone = hitBone(p, hit);
+  const bone = hitAnchor(p, hit);
   const local = p.wrap.worldToLocal(hit.point.clone());
-  const pin = { id: String(++pinSeq), uid: uuid(), key: p.key, action: S.action, frame: frameNow(), bone: bone ? bone.name : null,
+  const pin = { id: String(++pinSeq), uid: uuid(), key: p.key, action: S.action, frame: frameNow(), ...anchorFields(bone),
     point: [local.x, local.y, local.z].map((v) => +v.toFixed(3)), note: '', p, boneObj: bone,
     offset: bone ? bone.worldToLocal(hit.point.clone()) : local.clone(), fresh: true };
   pin.rest = bone ? restPoint(p, bone, pin.offset) : pin.point;
@@ -5307,7 +5321,7 @@ function rangeNote() {                     // first press: start; second press: 
 }
 function pinCtx(pin) {
   const when = pin.action ? `${actionLabel(pin.action)} f${pin.frame}${pin.frameEnd != null ? '–f' + pin.frameEnd : ''}` : 'rest pose';
-  return when + (pin.size ? ' · area' : pin.point ? ' · point' : '') + (pin.bone ? ' · ' + pin.bone.replace(/^mixamorig:?/, '') : '');
+  return when + (pin.size ? ' · area' : pin.point ? ' · point' : '') + (pin.bone ? ' · ' + pin.bone.replace(/^mixamorig:?/, '') : pin.object ? ' · on ' + pin.object : '');
 }
 function addPin(pin, x, y) {               // a new note: on screen at once, the editor opens; kept when it gets text
   mountPin(pin);
@@ -5416,7 +5430,7 @@ function renderAllPins() { pins.forEach(renderPin); renderSide(); renderTrack();
 function sendPins() {
   const out = {};
   for (const q of pins) if (!q.fresh) (out[q.key] ||= []).push({ id: q.id, uid: q.uid, action: q.action ? actionLabel(q.action) : undefined, frame: q.action ? q.frame : undefined,
-    frameEnd: q.action && q.frameEnd != null ? q.frameEnd : undefined, bone: q.bone || undefined, point: q.point || undefined,
+    frameEnd: q.action && q.frameEnd != null ? q.frameEnd : undefined, bone: q.bone || undefined, object: q.object || undefined, point: q.point || undefined,
     rest: q.rest || undefined, size: q.size || undefined, verts: q.verts || undefined, restG: q.restG || undefined, restPts: q.restPts || undefined, note: q.note });
   post({ type: 'pins', pins: out });
 }
@@ -5425,8 +5439,8 @@ function restorePins() {                   // notes made before a reload (the fi
     let boneObj = null, offset = null;
     if (q.point && !q.verts) {             // from the rest-pose spot (the posed point belongs to its own frame)
       const local = new T.Vector3(...(q.rest || q.point));
-      boneObj = q.bone && p.bones ? p.bones.find((b) => b.name === q.bone) : null;
-      const m = boneObj && p.restMat.get(boneObj.name);
+      boneObj = q.bone && p.bones ? p.bones.find((b) => b.name === q.bone) : q.object ? p.meshes.find((x) => x.userData.propName === q.object || x.userData.hpName === q.object) || null : null;
+      const m = anchorRestMat(p, boneObj);
       offset = m ? local.clone().applyMatrix4(m.clone().invert()) : local;
     }
     const pin = { ...q, uid: q.uid || uuid(), action: q.action === 'All animations' ? ALL : q.action || null, frame: q.frame ?? null, frameEnd: q.frameEnd ?? null, bone: q.bone || null, point: q.point || null, p, boneObj, offset };
@@ -5693,7 +5707,11 @@ window.HP_DEBUG = () => JSON.stringify({
     bone: q.bone, point: q.point, rest: q.rest, size: q.size, verts: q.verts ? Object.values(q.verts).reduce((a, v) => a + v.length, 0) : null, note: q.note })),
 });
 const cellPt = (i, fx, fy) => { const p = panels[i], r = p.cell.getBoundingClientRect(); return [p, r, r.left + fx * r.width, r.top + fy * r.height]; };
-window.HP_TEST = { toFile: (i, pt) => restFilePoint(panels[i], pt), cam: () => camera.position.toArray().map((v) => +v.toFixed(3)), setAction, preset, togglePick, S, applyLookAll, refreshButtons, setTool, setShade, undo, redo, toggleSide, ALL,
+window.HP_TEST = { meshNames: (i) => panels[i].meshes.map((m) => [m.userData.hpName, m.parent && m.parent.name, m.parent && m.parent.type]), screenOf: (i, name) => {          // where an object's center is on screen (0..1 of the panel), for tests
+    const p = panels[i], m = p.meshes.find((x) => x.userData.hpName === name || x.userData.propName === name); if (!m) return null;
+    const r = p.cell.getBoundingClientRect(); useCam(r); m.geometry.computeBoundingBox();
+    const c = m.geometry.boundingBox.getCenter(new T.Vector3()); m.localToWorld(c); c.project(camera);
+    return [(c.x + 1) / 2, (1 - c.y) / 2]; }, toFile: (i, pt) => restFilePoint(panels[i], pt), cam: () => camera.position.toArray().map((v) => +v.toFixed(3)), setAction, preset, togglePick, S, applyLookAll, refreshButtons, setTool, setShade, undo, redo, toggleSide, ALL,
   measureAt: (i, fx1, fy1, fx2, fy2) => { const [p, r, x1, y1] = cellPt(i, fx1, fy1), [, , x2, y2] = cellPt(i, fx2, fy2); measureClick(p, r, x1, y1); measureClick(p, r, x2, y2); },
   pins, place: () => panels.forEach((p) => { if (!p.ready) return; const r = p.cell.getBoundingClientRect(); useCam(r); placePins(p, r); }),
   noteAt: (i, fx, fy, text) => { const [p, r, x, y] = cellPt(i, fx, fy); noteClick(p, r, x, y); if (editing) { editing.inp.value = text; commitEdit(); } },

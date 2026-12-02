@@ -26,6 +26,7 @@ public struct Pin3D: Codable, Identifiable, Hashable, Sendable {
     public var frame: Int?
     public var frameEnd: Int?         // a range note: frame ... frameEnd
     public var bone: String?
+    public var object: String?        // a note on a prop (a bag, a strap): the object it sits on and moves with (no bone)
     public var point: [Double]?       // model units, x y z, in the pose of that frame
     public var rest: [Double]?        // the same spot in the rest pose (the same for every Action)
     public var size: [Double]?        // an area (a box dragged over the model): its size in the rest pose, x y z
@@ -48,7 +49,7 @@ public struct Pin3D: Codable, Identifiable, Hashable, Sendable {
     public var text: String {
         var s = when
         if size != nil { s += " area" }
-        if let b = bone { s += " at \(b)" }
+        if let b = bone { s += " at \(b)" } else if let o = object { s += " on \(o)" }
         if let p = point, p.count == 3 { s += String(format: " (%.3f, %.3f, %.3f)", p[0], p[1], p[2]) }
         if let r = rest, r.count == 3, action != nil { s += String(format: " rest (%.3f, %.3f, %.3f)", r[0], r[1], r[2]) }
         if let z = size, z.count == 3 { s += String(format: " size (%.3f, %.3f, %.3f)", z[0], z[1], z[2]) }
