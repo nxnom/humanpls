@@ -4730,7 +4730,7 @@ function currents(p) {                       // the clips that play in this pane
   if (S.action === ALL) return p.clips;
   const c = clipFor(p, S.action); return c ? [c] : [];
 }
-const actionLabel = (a) => a === ALL ? 'All animations together' : a;
+const actionLabel = (a) => a === ALL ? 'All animations' : a;   // notes say "All animations f12"
 function duration() {
   let d = 0;
   for (const p of panels) for (const c of currents(p)) d = Math.max(d, c.clip.duration);
@@ -5331,7 +5331,7 @@ function deletePin(pin) {
 function renderAllPins() { pins.forEach(renderPin); renderSide(); renderTrack(); }
 function sendPins() {
   const out = {};
-  for (const q of pins) if (!q.fresh) (out[q.key] ||= []).push({ id: q.id, uid: q.uid, action: q.action || undefined, frame: q.action ? q.frame : undefined,
+  for (const q of pins) if (!q.fresh) (out[q.key] ||= []).push({ id: q.id, uid: q.uid, action: q.action ? actionLabel(q.action) : undefined, frame: q.action ? q.frame : undefined,
     frameEnd: q.action && q.frameEnd != null ? q.frameEnd : undefined, bone: q.bone || undefined, point: q.point || undefined,
     rest: q.rest || undefined, size: q.size || undefined, verts: q.verts || undefined, note: q.note });
   post({ type: 'pins', pins: out });
@@ -5345,7 +5345,7 @@ function restorePins() {                   // notes made before a reload (the fi
       const m = boneObj && p.restMat.get(boneObj.name);
       offset = m ? local.clone().applyMatrix4(m.clone().invert()) : local;
     }
-    const pin = { ...q, uid: q.uid || uuid(), action: q.action || null, frame: q.frame ?? null, frameEnd: q.frameEnd ?? null, bone: q.bone || null, point: q.point || null, p, boneObj, offset };
+    const pin = { ...q, uid: q.uid || uuid(), action: q.action === 'All animations' ? ALL : q.action || null, frame: q.frame ?? null, frameEnd: q.frameEnd ?? null, bone: q.bone || null, point: q.point || null, p, boneObj, offset };
     if (q.verts && p.ready) {              // an area: rebuild its samples from the vertex numbers (rest -> current pose)
       const entries = [];
       for (const m of p.meshes) for (const k of q.verts[m.userData.hpName] || []) entries.push([m, k]);
