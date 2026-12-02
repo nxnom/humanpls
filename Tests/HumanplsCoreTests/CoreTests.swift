@@ -341,6 +341,34 @@ final class CoreTests: XCTestCase {
         XCTAssertEqual(m.text, "Wave f9±6: joint mixamorigRightArm moved to (-0.270, 0.420, 0.080) (other joints stay, bones stretch)")
     }
 
+    func testPoseFileMergeSaveSummary() throws {
+        func turn(_ bone: String, _ f: Int, _ deg: Double) -> PoseEdit {
+            PoseEdit(action: "Walk", bone: bone, frame: f, scope: "frame", falloff: 6, axis: [0, 1, 0], angle: deg, q: PoseFile.axisAngle([0, 1, 0], deg))
+        }
+        var a = turn("mixamorigLeftHand", 6, 10); a.before = ["mixamorigLeftHand": [0, 0, 0]]
+        var b = turn("mixamorigLeftHand", 6, 20); b.after = ["mixamorigLeftHand": [1, 0, 0]]
+        let c = turn("mixamorigLeftArm", 6, 5), d = turn("mixamorigLeftHand", 6, 7), e = turn("mixamorigLeftHand", 12, 3)
+        let m = PoseFile.merge([a, b, c, d, e])
+        XCTAssertEqual(m.count, 4)                                  // a+b merged; d not merged into a+b (c came between)
+        XCTAssertEqual(m[0].1, 2); XCTAssertEqual(m[0].0.angle, 30, accuracy: 1e-6)
+        XCTAssertEqual(m[0].0.before?["mixamorigLeftHand"], [0, 0, 0]); XCTAssertEqual(m[0].0.after?["mixamorigLeftHand"], [1, 0, 0])
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("pose-\(UUID().uuidString)").path
+        try FileManager.default.createDirectory(atPath: dir, withIntermediateDirectories: true)
+        let model = dir + "/lady.blend"; try Data("x".utf8).write(to: URL(fileURLWithPath: model))
+        let r = try PoseFile.save(model: model, edits: [a, b, c, d, e])
+        XCTAssertEqual(r.raw, 5); XCTAssertEqual(r.merged, 4); XCTAssertEqual(r.file, model + ".pose.json")
+        let j = try JSONSerialization.jsonObject(with: Data(contentsOf: URL(fileURLWithPath: r.file))) as! [String: Any]
+        XCTAssertEqual(((j["actions"] as! [String: Any])["Walk"] as! [Any]).count, 4)
+        XCTAssertEqual(PoseFile.summary([a, b, c, d, e]), ["  Walk: LeftHand ×4 (f6–f12, up to 20°), LeftArm ×1 (f6, up to 5°)"])
+        if let sample = ProcessInfo.processInfo.environment["HP_POSE_SAMPLE"] {      // a real history file: write its merged pose file
+            let h = try JSONSerialization.jsonObject(with: Data(contentsOf: URL(fileURLWithPath: sample))) as! [String: Any]
+            let raw = (((h["show"] as! [String: Any])["edits"] as! [String: Any])["A"] as! [String: Any])["poses"]!
+            let ps = try JSONDecoder().decode([PoseEdit].self, from: JSONSerialization.data(withJSONObject: raw))
+            let out = try PoseFile.save(model: ProcessInfo.processInfo.environment["HP_POSE_MODEL"]!, edits: ps)
+            print("SAMPLE raw \(out.raw) merged \(out.merged) -> \(out.file)"); PoseFile.summary(ps).forEach { print("SAMPLE", $0) }
+        }
+    }
+
     func testRangeNoteText() {
         XCTAssertEqual(Pin3D(id: "1", action: "Walk", frame: 10, frameEnd: 25, note: "bag goes into the leg").text, "Walk f10–f25 \"bag goes into the leg\"")
         XCTAssertEqual(Pin3D(id: "2", action: "Walk", frame: 4, note: "x").text, "Walk f4 \"x\"")

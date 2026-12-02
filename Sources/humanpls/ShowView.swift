@@ -12,7 +12,10 @@ final class ShowModel: ObservableObject {
     @Published var compareMode = 0          // 0 side by side, 1 flip
     @Published var showB = false
     @Published var state = ShowState() {
-        didSet { if oldValue.pins != state.pins { saveLandmarks() } }    // --landmarks: save at once, Send is not needed
+        didSet {
+            if oldValue.pins != state.pins { saveLandmarks() }    // --landmarks: save at once, Send is not needed
+            if oldValue.edits != state.edits { savePoses() }      // pose corrections: <model>.pose.json at once
+        }
     }
     let store = AnnotationStore()
     var onFinish: (FinishAction, String) -> Void = { _, _ in }
@@ -82,6 +85,16 @@ final class ShowModel: ObservableObject {
     func move(_ d: Int) { guard !items.isEmpty else { return }; selected = [items[min(items.count - 1, max(0, index + d))].key] }
 
     var text: String { ShowAnswer.make(job: job, state: state) }
+
+    /// Pose corrections of each 3D model: written next to the model right away (also when the window is closed without Send).
+    func savePoses() {
+        var saved = state.poseSaved ?? [:]
+        for it in items where it.kind == .model {
+            guard let path = it.path, let ps = state.edits?[it.key]?.poses, !ps.isEmpty else { continue }
+            if let r = try? PoseFile.save(model: path, edits: ps) { saved[it.key] = r.file }
+        }
+        if saved != (state.poseSaved ?? [:]) { state.poseSaved = saved }
+    }
 
     /// show --landmarks: write the named area notes to the file right away (also when the window is closed without
     /// Send). A landmark note deleted or renamed here is taken out of the file again.

@@ -1419,6 +1419,12 @@ function poseEdit(p, bone, Rw, q) {          // one edit from a world turn (Rw) 
   const axis = [Rf.x / s, Rf.y / s, Rf.z / s].map((v) => +(Rf.w < 0 ? -v : v).toFixed(5));
   return { bone: bone.name, action: S.action, frame: frameNow(), scope: POSE.scope, falloff: POSE.falloff, q: q.clone(), axis, angle: +T.MathUtils.radToDeg(ang).toFixed(2) };
 }
+function jointSnap(p, names) {
+  p.model.updateMatrixWorld(true); const out = {};
+  for (const n of names) { const b = p.boneByName.get(n); if (b) { const w = b.getWorldPosition(new T.Vector3()).applyMatrix4(p.toFile); out[n] = [w.x, w.y, w.z].map((v) => +v.toFixed(5)); } }
+  return out;
+}
+const snapNames = (p, bone) => { const b = p.boneByName.get(bone); return b ? [bone, ...b.children.filter((c) => c.isBone).map((c) => c.name)] : [bone]; };
 function touchBone(p, b) {
   const used = p.poseEdits.some((x) => x.bone === b.name || (x.kids || []).some((k) => k.bone === b.name));
   if (!used) { b.userData.mixQ = b.quaternion.clone(); b.userData.mixP = b.position.clone(); }
@@ -1473,7 +1479,7 @@ function ensureTCR() {
   if (TCR) return TCR;
   TCR = new T.TransformControls(camera, grid); TCR.setMode('rotate'); TCR.setSize(0.8); TCR.setSpace(POSE.space);
   TCR.addEventListener('dragging-changed', (e) => { controls.enabled = !e.value; });
-  TCR.addEventListener('mouseDown', () => { const s = POSE.sel; if (!s) return; s.p.model.updateMatrixWorld(true); touchBone(s.p, s.bone);
+  TCR.addEventListener('mouseDown', () => { const s = POSE.sel; if (!s) return; s.p.model.updateMatrixWorld(true); touchBone(s.p, s.bone); POSE.snap0 = jointSnap(s.p, s.p.bones.map((b) => b.name));
     s.L0 = s.bone.quaternion.clone(); s.W0 = s.bone.getWorldQuaternion(new T.Quaternion()); });
   TCR.addEventListener('mouseUp', () => { const s = POSE.sel; if (s && s.L0) commitBoneRotate(s.p, s.bone, s.L0, s.W0); });
   return TCR;
@@ -1483,7 +1489,6 @@ function commitBoneRotate(p, bone, L0, W0) {
   const q = L0.clone().invert().multiply(bone.quaternion);                     // the turn in the bone's own axes
   if (2 * Math.acos(Math.min(1, Math.abs(q.w))) < 1e-4) return;
   const Rw = bone.getWorldQuaternion(new T.Quaternion()).multiply(W0.clone().invert());   // the same turn in the world
-  bone.quaternion.copy(L0);                                                   // the edit puts it back on top of the Action
   addPoseEdits(p, [poseEdit(p, bone, Rw, q)]);
 }
 function selectPoseBone(bone, p) {
@@ -1493,6 +1498,10 @@ function selectPoseBone(bone, p) {
   toolHint();
 }
 function addPoseEdits(p, eds) {                // one undo step, also for the two bones of an IK drag
+  for (const ed of eds) {                       // where this edit's joints were before, and are now (file coordinates)
+    const names = snapNames(p, ed.bone), b0 = POSE.snap0 || {};
+    ed.before = Object.fromEntries(names.filter((n) => b0[n]).map((n) => [n, b0[n]])); ed.after = jointSnap(p, names);
+  }
   doAct({ redo() { p.poseEdits.push(...eds); pose(); sendEdits(); toolHint(); },
           undo() { p.poseEdits = p.poseEdits.filter((x) => !eds.includes(x)); pose(); sendEdits(); toolHint(); } });
 }
@@ -1536,6 +1545,7 @@ function startIK(p, r, j, e) {
 stage.addEventListener('pointerdown', (e) => {
   if (S.tool !== 'pose' || e.button !== 0 || e.metaKey || !e.target.closest('#grid') || !S.action) return;
   const [p, r] = cellAt(e.clientX, e.clientY); if (!p || !p.ready || !p.bones.length) return;
+  POSE.snap0 = jointSnap(p, p.bones.map((b) => b.name));          // joint positions before this edit
   const j = nearestJoint(p, r, e.clientX, e.clientY, 12);
   if (POSE.mode === 'rotate') {
     if (TCR && TCR.axis) return;                             // on a ring: the gizmo handles it
@@ -1611,7 +1621,7 @@ function sendEdits() {
     const e = { joints: [], props: [], poses: [] };
     for (const pe of p.poseEdits || []) e.poses.push({ action: actionLabel(pe.action), bone: pe.bone, frame: pe.frame, scope: pe.scope, falloff: pe.falloff,
       axis: pe.axis, angle: pe.angle, q: [pe.q.x, pe.q.y, pe.q.z, pe.q.w].map((v) => +v.toFixed(6)),
-      mode: pe.mode || undefined, target: pe.target || undefined, dpos: pe.dpos ? pe.dpos.toArray().map((v) => +v.toFixed(6)) : undefined,
+      mode: pe.mode || undefined, target: pe.target || undefined, before: pe.before || undefined, after: pe.after || undefined, dpos: pe.dpos ? pe.dpos.toArray().map((v) => +v.toFixed(6)) : undefined,
       kids: pe.kids ? pe.kids.map((k) => ({ bone: k.bone, dpos: k.dpos.toArray().map((v) => +v.toFixed(6)), q: [k.q.x, k.q.y, k.q.z, k.q.w].map((v) => +v.toFixed(6)) })) : undefined });
     if (p.skEdit) for (const j of p.skEdit.values()) if (jointMoved(j)) e.joints.push({ name: j.name, parent: j.parent || undefined, added: j.added || undefined,
       from: j.orig ? restFilePoint(p, [j.orig.x, j.orig.y, j.orig.z]) : undefined, to: restFilePoint(p, [j.pos.x, j.pos.y, j.pos.z]) });
@@ -1892,7 +1902,7 @@ window.HP_DEBUG = () => JSON.stringify({
 });
 const cellPt = (i, fx, fy) => { const p = panels[i], r = p.cell.getBoundingClientRect(); return [p, r, r.left + fx * r.width, r.top + fy * r.height]; };
 window.HP_TEST = { rotateBone: (i, name, axis, deg, space) => { const p = panels[i], b = p.boneByName.get(name); setTool('poserot'); POSE.space = space || 'local'; selectPoseBone(b, p);
-    p.model.updateMatrixWorld(true); touchBone(p, b); const L0 = b.quaternion.clone(), W0 = b.getWorldQuaternion(new T.Quaternion());
+    p.model.updateMatrixWorld(true); touchBone(p, b); POSE.snap0 = jointSnap(p, p.bones.map((x) => x.name)); const L0 = b.quaternion.clone(), W0 = b.getWorldQuaternion(new T.Quaternion());
     const ax = new T.Vector3(...axis).normalize(), r = new T.Quaternion().setFromAxisAngle(ax, T.MathUtils.degToRad(deg));
     if (POSE.space === 'local') b.quaternion.multiply(r); else { const pw = b.parent.getWorldQuaternion(new T.Quaternion()); b.quaternion.premultiply(pw.clone().invert().multiply(r).multiply(pw)); }
     commitBoneRotate(p, b, L0, W0); },

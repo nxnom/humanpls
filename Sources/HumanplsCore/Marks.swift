@@ -108,6 +108,8 @@ public struct PoseEdit: Codable, Hashable, Sendable {
     public var target: [Double]?      // move: where the joint went (file coordinates, at `frame`)
     public var dpos: [Double]?        // move: the joint's offset in its parent's space (viewer)
     public var kids: [PoseKid]?       // move: the offsets that keep the next joints in place (viewer)
+    public var before: [String: [Double]]?   // joint positions at `frame` before this edit (file coordinates)
+    public var after: [String: [Double]]?    // ... and after it
     public init(action: String, bone: String, frame: Int, scope: String, falloff: Int, axis: [Double], angle: Double, q: [Double],
                 mode: String? = nil, target: [Double]? = nil, dpos: [Double]? = nil, kids: [PoseKid]? = nil) {
         self.action = action; self.bone = bone; self.frame = frame; self.scope = scope; self.falloff = falloff; self.axis = axis; self.angle = angle; self.q = q
@@ -144,6 +146,7 @@ public struct ShowState: Codable, Sendable {
     public var marks: [String: [Mark]] = [:]          // item key -> marks, in time order
     public var pins: [String: [Pin3D]] = [:]          // item key -> notes on a 3D model, in the order made
     public var edits: [String: ModelEdits]? = nil     // item key -> skeleton edits and prop moves (3D)
+    public var poseSaved: [String: String]? = nil     // item key -> where its pose corrections were saved (file path)
     public var annotated: [String: String] = [:]      // item key -> path of the annotated PNG
     public var message: String = ""
     public var files: [String] = []                   // files the person attached to the message
@@ -178,9 +181,15 @@ public enum ShowAnswer {
                 parts.append(n.isEmpty ? "@\(m.timeText)" : "@\(m.timeText) \"\(n)\"")
             }
             parts += (state.pins[it.key] ?? []).map(\.text)
-            if let e = state.edits?[it.key] { parts += e.joints.map(\.text) + e.props.map(\.text) + (e.poses ?? []).map(\.text) }
+            if let e = state.edits?[it.key] { parts += e.joints.map(\.text) + e.props.map(\.text) }
             if !parts.isEmpty { lines.append("\(it.fileName ?? it.key): " + parts.joined(separator: "; ")) }
             if let a = state.annotated[it.key] { lines.append("\(it.fileName ?? it.key): annotated \(AnswerText.quoted(a))") }
+            if let ps = state.edits?[it.key]?.poses, !ps.isEmpty {
+                let n = PoseFile.merge(ps).count
+                let saved = state.poseSaved?[it.key].map { "saved to \(AnswerText.quoted($0))" } ?? "not saved"
+                lines.append("\(it.fileName ?? it.key): \(ps.count) pose correction\(ps.count == 1 ? "" : "s") (\(n) after merging repeated tweaks), \(saved)")
+                lines += PoseFile.summary(ps)
+            }
         }
         if let l = state.landmarksSaved { lines.append("landmarks: \(l)") }
         let m = state.message.trimmingCharacters(in: .whitespacesAndNewlines)
