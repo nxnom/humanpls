@@ -360,7 +360,7 @@ struct ShowRoot: View {
 
     func hint(_ it: Item) -> String {
         switch it.kind {
-        case .model: return "Drag to orbit  ·  scroll to zoom  ·  right-drag to pan  ·  Space play  ·  , . one frame  ·  ⌘-click more models, an image or a video to compare"
+        case .model: return "Drag to orbit  ·  scroll to zoom  ·  Shift+scroll or the hand to pan  ·  Space play  ·  ← → one frame  ·  ⌘Z undo  ·  ⌘-click more models, an image or a video to compare"
         case .image: return "Pinch or scroll to zoom  ·  pick the hand to move  ·  double-click: fit / 100%  ·  ⌘-click a second image to compare"
         case .video: return "J ◀◀   K pause   L ▶▶   (press again for faster)   ·   ← → one frame   ·   Space play   ·   M mark"
         case .audio: return "Click the waveform to seek   ·   M mark"

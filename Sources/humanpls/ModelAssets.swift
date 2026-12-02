@@ -4352,11 +4352,13 @@ select { padding: 1px 4px; }
 .pin-edit button { color: #e8e8e8; }
 /* timeline */
 #bottom { border-top: 1px solid var(--line); border-bottom: 0; flex-direction: column; align-items: stretch; gap: 3px; padding: 4px 8px 6px; }
-#bottom .row { display: flex; align-items: center; gap: 4px; }
+#bottom .row { display: flex; align-items: center; gap: 4px; flex-wrap: nowrap; min-width: 0; }
+#notebtns { display: inline-flex; align-items: center; gap: 2px; flex: none; }
 #actsel { max-width: 260px; }
 #frameIn { width: 58px; text-align: right; font: 11px ui-monospace, Menlo, monospace; padding: 2px 4px; }
 #time { font: 11px ui-monospace, Menlo, monospace; color: var(--muted); white-space: nowrap; }
-#chip { font-size: 11px; color: #ffb340; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#chip { flex: none; font-size: 13px; color: #ffb340; cursor: help; padding: 0 2px; }
+#chip.info { color: var(--muted); }
 #track { position: relative; height: 26px; }
 #scrub { position: absolute; left: 0; right: 0; top: 9px; width: 100%; margin: 0; accent-color: var(--accent); }
 #tmarks { position: absolute; left: 7px; right: 7px; top: 0; height: 8px; pointer-events: none; }
@@ -4417,8 +4419,8 @@ select { padding: 1px 4px; }
       <input type="number" id="frameIn" min="0" step="1" title="Frame (type a number)"><span id="time"></span>
       <select id="speed" title="Playback speed"><option value="1">1×</option><option value="0.5">0.5×</option><option value="0.25">0.25×</option></select>
       <span id="notebtns"><div class="sep" style="display:inline-block;vertical-align:middle"></div>
-      <button id="notef" title="A note at this frame (F)">⚑ Frame note</button>
-      <button id="noter" title="A note over a range of frames: press at the start frame, go to the end frame, press again (R)">⟦⟧ Range note</button></span>
+      <button class="ib" id="notef" title="Frame note: a note at this frame (F)"><svg viewBox="0 0 16 16"><path d="M4 14V2M4 2h8l-2 3 2 3H4"/></svg></button>
+      <button class="ib" id="noter" title="Range note: press at the start frame, go to the end frame, press again (R)"><svg viewBox="0 0 16 16"><path d="M5 3H3v10h2M11 3h2v10h-2M6 8h4"/></svg></button></span>
     </div>
     <div id="track"><div id="tmarks"></div><input type="range" id="scrub" min="0" max="1" step="0.001" value="0"></div>
   </div>
@@ -4777,10 +4779,10 @@ function renderActions() {
   sel.value = S.action || '';
   const t = panels.find((p) => p.ready && p.together);
   const chip = $('#chip');
-  if (t && S.action !== ALL) { chip.textContent = `⚠ this file has ${t.clips.length} animations that move different things: choose "All animations together"`; chip.title = chip.textContent; }
-  else if (t) { chip.textContent = `${t.clips.length} animations play together`; chip.title = t.clips.map((c) => c.name).join(', '); chip.style.color = 'var(--muted)'; }
-  else chip.textContent = '';
-  if (!t || S.action !== ALL) chip.style.color = '';
+  chip.className = '';
+  if (t && S.action !== ALL) { chip.textContent = '⚠'; chip.title = `This file has ${t.clips.length} animations that move different things (${t.clips.map((c) => c.name).join(', ')}). Choose "All animations together" to play them at once.`; }
+  else if (t) { chip.textContent = 'ⓘ'; chip.className = 'info'; chip.title = `${t.clips.length} animations play together: ${t.clips.map((c) => c.name).join(', ')}`; }
+  else { chip.textContent = ''; chip.title = ''; }
 }
 
 // ---------- camera presets ----------
