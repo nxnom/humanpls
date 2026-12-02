@@ -284,7 +284,7 @@ struct ModelSheet: View {
     var body: some View {
         VStack(spacing: 0) {
             HStack { Text(title).font(.headline); Spacer()
-                Button("Done") { dismiss() }.keyboardShortcut(.escape, modifiers: []) }.padding(10)
+                Button("Done") { dismiss() } }.padding(10)
             Divider()
             ModelStage(items: [item])
         }.frame(minWidth: 900, minHeight: 640)

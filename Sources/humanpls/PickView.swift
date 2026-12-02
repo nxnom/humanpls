@@ -341,7 +341,7 @@ struct CellSheet: View {
         VStack(spacing: 0) {
             HStack { Text(title).font(.headline); Spacer()
                 Text("Pinch to zoom · double-click: fit / 100%").font(.caption).foregroundStyle(.secondary)
-                Button("Done") { dismiss() }.keyboardShortcut(.escape, modifiers: []) }.padding(10)
+                Button("Done") { dismiss() } }.padding(10)
             Divider()
             Fresh(path: path) { ZoomImage(path: path, crop: crop) }
         }.frame(minWidth: 700, minHeight: 520)
@@ -357,7 +357,7 @@ struct ImageSheet: View {
             HStack { Text(title).font(.headline); Spacer()
                 Text("Pinch to zoom · double-click: fit / 100%").font(.caption).foregroundStyle(.secondary)
                 InfoButton(path: path)
-                Button("Done") { dismiss() }.keyboardShortcut(.escape, modifiers: []) }.padding(10)
+                Button("Done") { dismiss() } }.padding(10)
             Divider()
             AnnotateBar(store: store, path: path)
             Fresh(path: path) { AnnotatableImage(path: path, store: store) }
@@ -371,8 +371,8 @@ struct VideoSheet: View {
     var body: some View {
         VStack(spacing: 0) {
             HStack { Text(title).font(.headline); Spacer()
-                Text("J ◀◀  K pause  L ▶▶  ·  ← → one frame  ·  Esc to close").font(.caption).foregroundStyle(.secondary)
-                Button("Done") { dismiss() }.keyboardShortcut(.escape, modifiers: []) }.padding(10)
+                Text("J ◀◀  K pause  L ▶▶  ·  ← → one frame").font(.caption).foregroundStyle(.secondary)
+                Button("Done") { dismiss() } }.padding(10)
             Divider()
             Fresh(path: path) { VideoViewer(path: path) }
         }.frame(minWidth: 820, minHeight: 560)

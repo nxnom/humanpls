@@ -129,7 +129,7 @@ final class Controller {
             let model = PickModel(job: job, picks: picks, waiting: wait)
             popup = PopupWindow(job: job, title: "humanpls · \(job.heading)", autosave: "humanpls.pick",
                                 size: job.sections.count > 1 ? NSSize(width: 1120, height: 780) : NSSize(width: 1020, height: 740),
-                                content: PickRoot(model: model).onExitCommand { model.finish(.cancel) }, onDone: finishNow)
+                                content: PickRoot(model: model), onDone: finishNow)   // no Esc-to-close: Esc belongs to the viewers (tools, notes)
             model.onFinish = { [weak popup] a, t, p in popup?.finish(a, t, p) }
             popup.autoFinish = { model.finish($0, force: true) }
             popup.stopWaiting = { model.waiting = false }
@@ -138,7 +138,7 @@ final class Controller {
             showModel = model
             popup = PopupWindow(job: job, title: "humanpls · \(job.heading)", autosave: "humanpls.show",
                                 size: NSSize(width: 1100, height: 760),
-                                content: ShowRoot(model: model).onExitCommand { model.finish(.cancel) }, onDone: finishNow)
+                                content: ShowRoot(model: model), onDone: finishNow)
             model.onFinish = { [weak popup] a, t in popup?.finish(a, t, nil) }
             popup.autoFinish = { model.finish($0) }
             popup.stopWaiting = { model.waiting = false }
