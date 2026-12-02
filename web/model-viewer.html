@@ -724,7 +724,7 @@ function toolHint() {
   } else if (S.tool === 'pose') {
     const p = panels.find((q) => q.ready && q.bones.length), n = p ? p.poseEdits.length : 0;
     h.innerHTML = !S.action ? `<b>Pose</b> · choose an Action first (the Action list below), then pause on a frame and drag a joint`
-      : `<b>Pose</b> · ${esc(actionLabel(S.action))} f${frameNow()} · <button id="ps-f" class="${POSE.scope === 'frame' ? 'on' : ''}">This frame</button> ± <input id="ps-n" type="number" min="0" max="60" value="${POSE.falloff}" style="width:44px"> <button id="ps-c" class="${POSE.scope === 'clip' ? 'on' : ''}">Whole clip</button> · ${n} edit${n === 1 ? '' : 's'} <button id="ps-x">Clear</button> <span class="hint">drag a hand or foot: the arm or leg follows · other joints turn their bone · Shift+drag turns only · ⌘Z undo</span>`;
+      : `<b>Pose</b> · ${esc(actionLabel(S.action))} f${frameNow()} · <button id="ps-f" class="${POSE.scope === 'frame' ? 'on' : ''}">This frame</button> ± <input id="ps-n" type="number" min="0" max="60" value="${POSE.falloff}" style="width:44px"> <button id="ps-c" class="${POSE.scope === 'clip' ? 'on' : ''}">Whole clip</button> · ${n} edit${n === 1 ? '' : 's'} <button id="ps-x">Clear</button> <span class="hint">hand or foot: the arm or leg follows · shoulder joint: moves, the hand stays · other joints turn their bone · Shift: turn only · ⌘Z undo</span>`;
     const bt = (id, f) => { const b = $(id); if (b) b.onclick = f; };
     bt('#ps-f', () => { POSE.scope = 'frame'; toolHint(); }); bt('#ps-c', () => { POSE.scope = 'clip'; toolHint(); });
     bt('#ps-x', () => { if (p) { const old = p.poseEdits.slice(); doAct({ redo() { p.poseEdits = []; pose(); sendEdits(); toolHint(); }, undo() { p.poseEdits = old; pose(); sendEdits(); toolHint(); } }); } });
@@ -1410,6 +1410,51 @@ function addPoseEdits(p, eds) {                // one undo step, also for the tw
   doAct({ redo() { p.poseEdits.push(...eds); pose(); sendEdits(); toolHint(); },
           undo() { p.poseEdits = p.poseEdits.filter((x) => !eds.includes(x)); pose(); sendEdits(); toolHint(); } });
 }
+// the shoulder joint (…Arm under …Shoulder): moving it turns the collarbone and keeps the wrist and the hand where they are
+const childNamed = (b, re) => b.children.find((c) => c.isBone && re.test(c.name));
+const isShoulderJoint = (j) => /Arm$/.test(j.name) && !/ForeArm$/.test(j.name) && j.parent && j.parent.isBone && /Shoulder$/.test(j.parent.name)
+  && childNamed(j, /ForeArm$/) && childNamed(childNamed(j, /ForeArm$/), /Hand$/);
+function startShoulder(p, r, j, e) {
+  const clav = j.parent, upper = j, fore = childNamed(j, /ForeArm$/), hand = childNamed(fore, /Hand$/);
+  p.model.updateMatrixWorld(true);
+  const wp = (b) => b.getWorldPosition(new T.Vector3()), wq = (b) => b.getWorldQuaternion(new T.Quaternion());
+  const C0 = wp(clav), A0 = wp(upper), E0 = wp(fore), W0 = wp(hand);
+  const WC0 = wq(clav), WU0 = wq(upper), WF0 = wq(fore), WH0 = wq(hand);
+  const L0 = [clav, upper, fore, hand].map((b) => b.quaternion.clone());
+  [clav, upper, fore, hand].forEach((b, i) => { if (!p.poseEdits.some((x) => x.bone === b.name)) b.userData.mixQ = L0[i].clone(); (p.poseTouched ||= new Set()).add(b); });
+  const a = E0.distanceTo(A0), bl = W0.distanceTo(E0);
+  let n = new T.Vector3().subVectors(E0, A0).cross(new T.Vector3().subVectors(W0, A0));
+  if (n.lengthSq() < 1e-10) n = camera.getWorldDirection(new T.Vector3()); n.normalize();
+  const side = Math.sign(new T.Vector3().crossVectors(n, new T.Vector3().subVectors(W0, A0).normalize()).dot(new T.Vector3().subVectors(E0, A0))) || 1;
+  const plane = (x, y) => { useCam(r); ray.setFromCamera(new T.Vector2((x - r.left) / r.width * 2 - 1, -((y - r.top) / r.height) * 2 + 1), camera);
+    const pl = new T.Plane().setFromNormalAndCoplanarPoint(camera.getWorldDirection(new T.Vector3()), A0); return ray.ray.intersectPlane(pl, new T.Vector3()); };
+  const start = plane(e.clientX, e.clientY) || A0.clone();
+  let res = null;
+  const mv = (ev) => {
+    const pt = plane(ev.clientX, ev.clientY); if (!pt) return;
+    const tgt = A0.clone().add(pt.sub(start));
+    const R0 = new T.Quaternion().setFromUnitVectors(new T.Vector3().subVectors(A0, C0).normalize(), new T.Vector3().subVectors(tgt, C0).normalize());
+    const A1 = C0.clone().add(new T.Vector3().subVectors(A0, C0).applyQuaternion(R0));
+    const toW = new T.Vector3().subVectors(W0, A1), d = Math.min(a + bl - 1e-4, Math.max(Math.abs(a - bl) + 1e-4, toW.length()));
+    const dir = toW.normalize(), x = (a * a - bl * bl + d * d) / (2 * d), h = Math.sqrt(Math.max(0, a * a - x * x));
+    const E1 = A1.clone().addScaledVector(dir, x).addScaledVector(new T.Vector3().crossVectors(n, dir).normalize().multiplyScalar(side), h);
+    const W1 = A1.clone().addScaledVector(dir, d);
+    const R1 = new T.Quaternion().setFromUnitVectors(new T.Vector3().subVectors(E0, A0).applyQuaternion(R0).normalize(), new T.Vector3().subVectors(E1, A1).normalize());
+    const R10 = R1.clone().multiply(R0);
+    const R2 = new T.Quaternion().setFromUnitVectors(new T.Vector3().subVectors(W0, E0).applyQuaternion(R10).normalize(), new T.Vector3().subVectors(W1, E1).normalize());
+    const R210 = R2.clone().multiply(R10), Rh = R210.clone().invert();       // the hand keeps its direction
+    const loc = (W0q, Rpre, R) => { const w = Rpre.clone().multiply(W0q); return w.clone().invert().multiply(R).multiply(w); };
+    const qC = loc(WC0, new T.Quaternion(), R0), qU = loc(WU0, R0, R1), qF = loc(WF0, R10, R2), qH = loc(WH0, R210, Rh);
+    clav.quaternion.copy(L0[0]).multiply(qC); upper.quaternion.copy(L0[1]).multiply(qU); fore.quaternion.copy(L0[2]).multiply(qF); hand.quaternion.copy(L0[3]).multiply(qH);
+    p.model.updateMatrixWorld(true);
+    res = [[clav, R0, qC], [upper, R1, qU], [fore, R2, qF], [hand, Rh, qH]];
+  };
+  const up = () => {
+    stage.removeEventListener('pointermove', mv); stage.removeEventListener('pointerup', up);
+    if (res) addPoseEdits(p, res.map(([b, R, q]) => poseEdit(p, b, R, q)));
+  };
+  stage.addEventListener('pointermove', mv); stage.addEventListener('pointerup', up);
+}
 const isIKEnd = (j) => /(Hand|Foot)$/.test(j.name) && j.parent && j.parent.isBone && j.parent.parent && j.parent.parent.isBone;
 // drag a hand (or foot) to a spot: the shoulder and the elbow (hip and knee) turn so it reaches it; the elbow keeps
 // bending in its own plane, on the same side. Two-bone IK, lengths kept.
@@ -1455,6 +1500,7 @@ stage.addEventListener('pointerdown', (e) => {
   e.preventDefault(); e.stopPropagation();
   if (S.playing) { S.playing = false; refreshButtons(); }
   if (isIKEnd(j) && !e.shiftKey) { startIK(p, r, j, e); return; }
+  if (isShoulderJoint(j) && !e.shiftKey) { startShoulder(p, r, j, e); return; }
   const par = j.parent; p.model.updateMatrixWorld(true);
   const pivot = par.getWorldPosition(new T.Vector3()), J0 = j.getWorldPosition(new T.Vector3());
   const L0 = par.quaternion.clone(), Wp0 = par.getWorldQuaternion(new T.Quaternion());
