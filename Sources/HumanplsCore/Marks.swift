@@ -108,6 +108,12 @@ public struct PoseEdit: Codable, Hashable, Sendable {
     public var target: [Double]?      // move: where the joint went (file coordinates, at `frame`)
     public var dpos: [Double]?        // move: the joint's offset in its parent's space (viewer)
     public var kids: [PoseKid]?       // move: the offsets that keep the next joints in place (viewer)
+    public var bones: [String]?              // smooth: the bones smoothed (their corrections so far, over the Action)
+    public var sigmas: [String: Double]?     // smooth: strength per bone (Gaussian sigma, frames)
+    public var cyclic: Bool?                 // smooth: the Action loops
+    public var start: Int?, end: Int?        // smooth: frame range
+    public var perFrame: [String: [[Double]]]?   // smooth: the viewer's smoothed correction per frame (viewer-local)
+    public var perPos: [String: [[Double]]]?
     public var before: [String: [Double]]?   // joint positions at `frame` before this edit (file coordinates)
     public var after: [String: [Double]]?    // ... and after it
     public init(action: String, bone: String, frame: Int, scope: String, falloff: Int, axis: [Double], angle: Double, q: [Double],

@@ -39,6 +39,11 @@ public enum PoseFile {
         for (e, n) in merged {
             var d: [String: Any] = ["bone": e.bone, "frame": e.frame, "scope": e.scope, "falloff": e.falloff,
                                     "mode": e.mode ?? "turn", "merged": n]
+            if e.mode == "smooth" {
+                d = ["mode": "smooth", "bones": e.bones ?? [], "sigma": e.sigmas ?? [:], "cyclic": e.cyclic ?? false,
+                     "start": e.start ?? e.frame, "end": e.end ?? e.frame]
+                actions[e.action, default: []].append(d); continue
+            }
             if (e.mode ?? "turn") == "turn" { d["axis"] = e.axis; d["angle"] = (e.angle * 100).rounded() / 100; d["q_viewer"] = e.q }
             if let t = e.target { d["target"] = t }
             if let b = e.before { d["before"] = b }
@@ -49,7 +54,8 @@ public enum PoseFile {
             "version": 1, "model": model, "model_sha256": Landmarks.sha256(model) ?? "",
             "coordinates": "file coordinates: glTF, Y up, meters (Blender: (x, -z, y)); frame = the frame number in the source (Blender frame N; the viewer shows time x fps, and Blender's glTF export keeps frame numbers: frame N is at N / fps); "
                 + "turn: rotate the bone by `angle` degrees around world `axis`, measured at `frame` on the pose made by the entries before it; "
-                + "move: put the bone's joint at `target`, its parent and child joints stay; before/after: joint positions at `frame` without/with this entry",
+                + "move: put the bone's joint at `target`, its parent and child joints stay; before/after: joint positions at `frame` without/with this entry; "
+                + "smooth: for each bone, take its correction so far (pose minus the Action's original pose, per frame), Gaussian-average it over frames (sigma, looping if cyclic) and put it back",
             "count_raw": edits.count, "count": merged.count, "actions": actions,
         ]
         let data = try JSONSerialization.data(withJSONObject: root, options: [.prettyPrinted, .sortedKeys])
@@ -60,8 +66,14 @@ public enum PoseFile {
     /// Short lines for the answer: per Action, per bone, how many corrections, which frames, the largest turn.
     public static func summary(_ edits: [PoseEdit]) -> [String] {
         var order: [String] = [], per: [String: [String: [PoseEdit]]] = [:], bones: [String: [String]] = [:]
+        var smoothed: [String: [String]] = [:]
         for e in edits {
             if per[e.action] == nil { order.append(e.action); per[e.action] = [:]; bones[e.action] = [] }
+            if e.mode == "smooth" {
+                smoothed[e.action, default: []] += (e.bones ?? []).map { b in
+                    String(format: "%@ (%.1f)", b.replacingOccurrences(of: "mixamorig", with: "").replacingOccurrences(of: ":", with: ""), e.sigmas?[b] ?? 0) }
+                continue
+            }
             if per[e.action]![e.bone] == nil { bones[e.action]!.append(e.bone) }
             per[e.action]![e.bone, default: []].append(e)
         }
@@ -76,7 +88,8 @@ public enum PoseFile {
                 if es.contains(where: { $0.scope == "clip" }) { s += ", whole clip" }
                 return s + ")"
             }
-            return "  \(a): " + parts.joined(separator: ", ")
+            let sm = smoothed[a].map { " · smoothed: " + $0.joined(separator: ", ") } ?? ""
+            return "  \(a): " + parts.joined(separator: ", ") + sm
         }
     }
 
