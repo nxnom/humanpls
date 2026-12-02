@@ -4965,7 +4965,7 @@ function toolHint() {
   } else if (S.tool === 'pose') {
     const p = panels.find((q) => q.ready && q.bones.length), n = p ? p.poseEdits.length : 0;
     h.innerHTML = !S.action ? `<b>Pose</b> · choose an Action first (the Action list below), then pause on a frame and drag a joint`
-      : `<b>Pose</b> · ${esc(actionLabel(S.action))} f${frameNow()} · <button id="ps-f" class="${POSE.scope === 'frame' ? 'on' : ''}">This frame</button> ± <input id="ps-n" type="number" min="0" max="60" value="${POSE.falloff}" style="width:44px"> <button id="ps-c" class="${POSE.scope === 'clip' ? 'on' : ''}">Whole clip</button> · ${n} edit${n === 1 ? '' : 's'} <button id="ps-x">Clear</button> <span class="hint">drag a joint · ⌘Z undo</span>`;
+      : `<b>Pose</b> · ${esc(actionLabel(S.action))} f${frameNow()} · <button id="ps-f" class="${POSE.scope === 'frame' ? 'on' : ''}">This frame</button> ± <input id="ps-n" type="number" min="0" max="60" value="${POSE.falloff}" style="width:44px"> <button id="ps-c" class="${POSE.scope === 'clip' ? 'on' : ''}">Whole clip</button> · ${n} edit${n === 1 ? '' : 's'} <button id="ps-x">Clear</button> <span class="hint">drag a hand or foot: the arm or leg follows · other joints turn their bone · Shift+drag turns only · ⌘Z undo</span>`;
     const bt = (id, f) => { const b = $(id); if (b) b.onclick = f; };
     bt('#ps-f', () => { POSE.scope = 'frame'; toolHint(); }); bt('#ps-c', () => { POSE.scope = 'clip'; toolHint(); });
     bt('#ps-x', () => { if (p) { const old = p.poseEdits.slice(); doAct({ redo() { p.poseEdits = []; pose(); sendEdits(); toolHint(); }, undo() { p.poseEdits = old; pose(); sendEdits(); toolHint(); } }); } });
@@ -5640,6 +5640,54 @@ function applyPoseEdits(p, D) {
   }
   p.model.updateMatrixWorld(true);
 }
+function poseEdit(p, bone, Rw, q) {          // one edit from a world turn (Rw) and the same turn in the bone's axes (q)
+  const m3 = new T.Matrix4().extractRotation(p.toFile), qf = new T.Quaternion().setFromRotationMatrix(m3);
+  const Rf = qf.clone().multiply(Rw).multiply(qf.clone().invert());          // the world turn in the file's axes
+  const ang = 2 * Math.acos(Math.min(1, Math.abs(Rf.w))), s = Math.sqrt(Math.max(1e-12, 1 - Rf.w * Rf.w));
+  const axis = [Rf.x / s, Rf.y / s, Rf.z / s].map((v) => +(Rf.w < 0 ? -v : v).toFixed(5));
+  return { bone: bone.name, action: S.action, frame: frameNow(), scope: POSE.scope, falloff: POSE.falloff, q: q.clone(), axis, angle: +T.MathUtils.radToDeg(ang).toFixed(2) };
+}
+function addPoseEdits(p, eds) {                // one undo step, also for the two bones of an IK drag
+  doAct({ redo() { p.poseEdits.push(...eds); pose(); sendEdits(); toolHint(); },
+          undo() { p.poseEdits = p.poseEdits.filter((x) => !eds.includes(x)); pose(); sendEdits(); toolHint(); } });
+}
+const isIKEnd = (j) => /(Hand|Foot)$/.test(j.name) && j.parent && j.parent.isBone && j.parent.parent && j.parent.parent.isBone;
+// drag a hand (or foot) to a spot: the shoulder and the elbow (hip and knee) turn so it reaches it; the elbow keeps
+// bending in its own plane, on the same side. Two-bone IK, lengths kept.
+function startIK(p, r, j, e) {
+  const fore = j.parent, upper = fore.parent; p.model.updateMatrixWorld(true);
+  const S0 = upper.getWorldPosition(new T.Vector3()), E0 = fore.getWorldPosition(new T.Vector3()), W0 = j.getWorldPosition(new T.Vector3());
+  const a = E0.distanceTo(S0), b = W0.distanceTo(E0);
+  let n = new T.Vector3().subVectors(E0, S0).cross(new T.Vector3().subVectors(W0, S0));
+  if (n.lengthSq() < 1e-10) n = camera.getWorldDirection(new T.Vector3()); n.normalize();
+  const dir0 = new T.Vector3().subVectors(W0, S0).normalize(), side = Math.sign(new T.Vector3().crossVectors(n, dir0).dot(new T.Vector3().subVectors(E0, S0))) || 1;
+  const LU0 = upper.quaternion.clone(), LF0 = fore.quaternion.clone(), WU0 = upper.getWorldQuaternion(new T.Quaternion()), WF0 = fore.getWorldQuaternion(new T.Quaternion());
+  if (!p.poseEdits.some((x) => x.bone === upper.name)) upper.userData.mixQ = LU0.clone();
+  if (!p.poseEdits.some((x) => x.bone === fore.name)) fore.userData.mixQ = LF0.clone();
+  (p.poseTouched ||= new Set()).add(upper).add(fore);
+  const plane = (x, y) => { useCam(r); ray.setFromCamera(new T.Vector2((x - r.left) / r.width * 2 - 1, -((y - r.top) / r.height) * 2 + 1), camera);
+    const pl = new T.Plane().setFromNormalAndCoplanarPoint(camera.getWorldDirection(new T.Vector3()), W0); return ray.ray.intersectPlane(pl, new T.Vector3()); };
+  let res = null;
+  const mv = (ev) => {
+    const tgt = plane(ev.clientX, ev.clientY); if (!tgt) return;
+    const toT = new T.Vector3().subVectors(tgt, S0), d = Math.min(a + b - 1e-4, Math.max(Math.abs(a - b) + 1e-4, toT.length()));
+    const dir = toT.normalize(), x = (a * a - b * b + d * d) / (2 * d), h = Math.sqrt(Math.max(0, a * a - x * x));
+    const perp = new T.Vector3().crossVectors(n, dir).normalize().multiplyScalar(side);
+    const E1 = S0.clone().addScaledVector(dir, x).addScaledVector(perp, h), W1 = S0.clone().addScaledVector(dir, d);
+    const R1 = new T.Quaternion().setFromUnitVectors(new T.Vector3().subVectors(E0, S0).normalize(), new T.Vector3().subVectors(E1, S0).normalize());
+    const fw = new T.Vector3().subVectors(W0, E0).applyQuaternion(R1).normalize();
+    const R2 = new T.Quaternion().setFromUnitVectors(fw, new T.Vector3().subVectors(W1, E1).normalize());
+    const qU = WU0.clone().invert().multiply(R1).multiply(WU0);
+    const WF1 = R1.clone().multiply(WF0), qF = WF1.clone().invert().multiply(R2).multiply(WF1);
+    upper.quaternion.copy(LU0).multiply(qU); fore.quaternion.copy(LF0).multiply(qF); p.model.updateMatrixWorld(true);
+    res = { R1, R2, qU, qF };
+  };
+  const up = () => {
+    stage.removeEventListener('pointermove', mv); stage.removeEventListener('pointerup', up);
+    if (res) addPoseEdits(p, [poseEdit(p, upper, res.R1, res.qU), poseEdit(p, fore, res.R2, res.qF)]);
+  };
+  stage.addEventListener('pointermove', mv); stage.addEventListener('pointerup', up);
+}
 stage.addEventListener('pointerdown', (e) => {
   if (S.tool !== 'pose' || e.button !== 0 || e.metaKey || !e.target.closest('#grid') || !S.action) return;
   const [p, r] = cellAt(e.clientX, e.clientY); if (!p || !p.ready || !p.bones.length) return;
@@ -5647,6 +5695,7 @@ stage.addEventListener('pointerdown', (e) => {
   if (!j || !j.parent || !j.parent.isBone) return;           // the root (hips) does not turn this way
   e.preventDefault(); e.stopPropagation();
   if (S.playing) { S.playing = false; refreshButtons(); }
+  if (isIKEnd(j) && !e.shiftKey) { startIK(p, r, j, e); return; }
   const par = j.parent; p.model.updateMatrixWorld(true);
   const pivot = par.getWorldPosition(new T.Vector3()), J0 = j.getWorldPosition(new T.Vector3());
   const L0 = par.quaternion.clone(), Wp0 = par.getWorldQuaternion(new T.Quaternion());
@@ -5665,12 +5714,7 @@ stage.addEventListener('pointerdown', (e) => {
   const up = () => {
     stage.removeEventListener('pointermove', mv); stage.removeEventListener('pointerup', up);
     if (!q) return;
-    const m3 = new T.Matrix4().extractRotation(p.toFile), qf = new T.Quaternion().setFromRotationMatrix(m3);
-    const Rf = qf.clone().multiply(Rw).multiply(qf.clone().invert());          // the world turn in the file's axes
-    const ang = 2 * Math.acos(Math.min(1, Math.abs(Rf.w))), s = Math.sqrt(Math.max(1e-12, 1 - Rf.w * Rf.w));
-    const axis = [Rf.x / s, Rf.y / s, Rf.z / s].map((v) => +(Rf.w < 0 ? -v : v).toFixed(5));
-    const ed = { bone: par.name, action: S.action, frame: frameNow(), scope: POSE.scope, falloff: POSE.falloff, q: q.clone(), axis, angle: +T.MathUtils.radToDeg(ang).toFixed(2) };
-    doAct({ redo() { p.poseEdits.push(ed); pose(); sendEdits(); toolHint(); }, undo() { const i = p.poseEdits.indexOf(ed); if (i >= 0) p.poseEdits.splice(i, 1); pose(); sendEdits(); toolHint(); } });
+    addPoseEdits(p, [poseEdit(p, par, Rw, q)]);
   };
   stage.addEventListener('pointermove', mv); stage.addEventListener('pointerup', up);
 }, { capture: true });
@@ -5992,9 +6036,9 @@ window.HP_DEBUG = () => JSON.stringify({
     bone: q.bone, point: q.point, rest: q.rest, size: q.size, verts: q.verts ? Object.values(q.verts).reduce((a, v) => a + v.length, 0) : null, note: q.note })),
 });
 const cellPt = (i, fx, fy) => { const p = panels[i], r = p.cell.getBoundingClientRect(); return [p, r, r.left + fx * r.width, r.top + fy * r.height]; };
-window.HP_TEST = { POSE, poseDrag: (i, joint, dx, dy) => { const p = panels[i], r = p.cell.getBoundingClientRect(); useCam(r); const b = p.boneByName.get(joint);
+window.HP_TEST = { POSE, poseDrag: (i, joint, dx, dy, shift) => { const p = panels[i], r = p.cell.getBoundingClientRect(); useCam(r); const b = p.boneByName.get(joint);
     const v = b.getWorldPosition(new T.Vector3()).project(camera); const x = r.left + (v.x + 1) / 2 * r.width, y = r.top + (1 - v.y) / 2 * r.height;
-    const g = $('#grid'); g.dispatchEvent(new PointerEvent('pointerdown', { clientX: x, clientY: y, pointerId: 1, bubbles: true, button: 0, buttons: 1 }));
+    const g = $('#grid'); g.dispatchEvent(new PointerEvent('pointerdown', { clientX: x, clientY: y, pointerId: 1, bubbles: true, button: 0, buttons: 1, shiftKey: !!shift }));
     for (let k = 1; k <= 6; k++) stage.dispatchEvent(new PointerEvent('pointermove', { clientX: x + dx * k / 6, clientY: y + dy * k / 6, pointerId: 1, bubbles: true }));
     stage.dispatchEvent(new PointerEvent('pointerup', { clientX: x + dx, clientY: y + dy, pointerId: 1, bubbles: true })); },
   jointFile: (i, name) => { const p = panels[i]; p.model.updateMatrixWorld(true); const w = p.boneByName.get(name).getWorldPosition(new T.Vector3()).applyMatrix4(p.toFile); return [w.x, w.y, w.z].map((v) => +v.toFixed(4)); },
